@@ -14,7 +14,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { randomBytes, scryptSync } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 
-if (process.env.DATABASE_URL) {
+if (process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.VERCEL) {
   console.error("DATABASE_URL is set: refusing to add demo data to a live database.");
   process.exit(1);
 }

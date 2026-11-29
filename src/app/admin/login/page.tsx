@@ -1,7 +1,9 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { count } from "drizzle-orm";
-import { getDb, schema } from "@/lib/db";
+import { connection } from "next/server";
+import { dbConfigured, getDb, schema } from "@/lib/db";
+import { DbSetupNotice } from "@/components/admin/DbSetupNotice";
 import { getUser } from "@/lib/auth";
 import { AuthCard } from "../auth-card";
 import { LoginForm } from "./login-form";
@@ -19,6 +21,8 @@ export default function LoginPage() {
 }
 
 async function Gate() {
+  await connection();
+  if (!dbConfigured()) return <DbSetupNotice />;
   if (await getUser()) redirect("/admin");
   const db = await getDb();
   const [{ n }] = await db.select({ n: count() }).from(schema.users);
