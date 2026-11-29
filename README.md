@@ -1,36 +1,39 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Strong Fitness Club: Website
 
-## Getting Started
+Public website for Strong Fitness Club, Dindigul. Built with Next.js 16, TypeScript and Tailwind CSS v4.
 
-First, run the development server:
+## Run locally
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev      # http://localhost:3000
+npm run build    # production build
+npm run lint
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Edit content
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+All content lives in **`src/data/gym.ts`**: name, address, timings, batches, plans and prices, programs, facilities, trainers, FAQ and T&C.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### ⚠️ Replace before going live
 
-## Learn More
+| Item | Where |
+| --- | --- |
+| Phone, WhatsApp, email (dummy) | `gym.phone`, `gym.phoneHref`, `gym.whatsapp`, `gym.email` |
+| Social links (dummy) | `gym.social` |
+| Trainer names / photos (placeholder roles) | `trainers` |
+| Site URL / domain | env `NEXT_PUBLIC_SITE_URL` (Vercel → Settings → Environment Variables) |
+| Logo (higher-res original) | `public/images/logo-neon.jpg`, then regenerate `src/app/icon.png`, `apple-icon.png`, `opengraph-image.jpg` |
 
-To learn more about Next.js, take a look at the following resources:
+## Images
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- `public/images/`: gym's own logo and interior photos.
+- No stock photos. All other artwork (icons, hero plate graphic, barbell, WhatsApp mock) is drawn in code: `src/components/Icon.tsx`, `PlateGraphic.tsx`, `sections/BarbellLoader.tsx`, `sections/Progress.tsx`.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## SEO included
 
-## Deploy on Vercel
+Metadata + Open Graph, `sitemap.xml`, `robots.txt` (blocks `/admin`, `/api`), and `HealthClub` + `FAQPage` JSON-LD for local search.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Contact form
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Until the admin backend exists, the form validates input and opens WhatsApp with the enquiry pre-filled (no server or API key needed).

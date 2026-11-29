@@ -1,0 +1,222 @@
+import Link from "next/link";
+import { Suspense } from "react";
+import { can, requireUser } from "@/lib/auth";
+import { dashboardData } from "@/lib/admin/queries";
+import { fmtDate, fmtTime, payModeLabel, rupees, statusClass, statusLabel, daysBetween } from "@/lib/admin/util";
+import { waLink } from "@/lib/admin/notify";
+import { PageTitle } from "@/components/admin/PageTitle";
+
+export const metadata = { title: "Dashboard" };
+
+export default function DashboardPage() {
+  return (
+    <Suspense fallback={<div className="h-96 rounded-2xl bg-white/5" aria-busy="true" />}>
+      <Dashboard />
+    </Suspense>
+  );
+}
+
+function Stat({ label, value, sub, tone }: { label: string; value: string | number; sub?: string; tone?: "brand" }) {
+  return (
+    <div className={`rounded-2xl border p-5 ${tone === "brand" ? "border-brand bg-brand text-ink" : "border-line bg-card"}`}>
+      <p className={`text-sm ${tone === "brand" ? "text-ink/75" : "text-muted"}`}>{label}</p>
+      <p className="mt-1 font-display text-3xl tabular-nums">{value}</p>
+      {sub && <p className={`mt-1 text-sm ${tone === "brand" ? "text-ink/75" : "text-subtle"}`}>{sub}</p>}
+    </div>
+  );
+}
+
+function Panel({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="rounded-2xl border border-line bg-card p-5">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h2 className="font-semibold">{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+async function Dashboard() {
+  const me = await requireUser();
+  const d = await dashboardData();
+  const owner = can.seeSales(me.role);
+  const handlesMoney = can.takePayments(me.role);
+  const change = d.lastMonthToDate ? Math.round(((d.monthTotal - d.lastMonthToDate) / d.lastMonthToDate) * 100) : null;
+  const maxMonth = Math.max(1, ...d.monthly.map((m) => m.total));
+  const roleName = { owner: "Owner", staff: "Staff", trainer: "Trainer" } as const;
+
+  return (
+    <>
+      <PageTitle
+        title={`Hello, ${me.name.split(" ")[0]}`}
+        sub={`Today is ${fmtDate(d.today)}.`}
+        actions={
+          can.editMembers(me.role) ? (
+            <Link href="/admin/members/new" className="btn btn-primary">
+              + New member
+            </Link>
+          ) : undefined
+        }
+      />
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {handlesMoney && <Stat tone="brand" label="Collected today" value={rupees(d.todayTotal)} sub={`${d.todayCount} payment${d.todayCount === 1 ? "" : "s"}`} />}
+        {owner && (
+          <Stat
+            label="This month"
+            value={rupees(d.monthTotal)}
+            sub={change === null ? "No sales last month to compare" : `${change >= 0 ? "▲" : "▼"} ${Math.abs(change)}% vs same days last month`}
+          />
+        )}
+        <Stat label="Active members" value={d.activeCount} sub={`${d.totalMembers} on record`} />
+        <Stat label="Expiring in 7 days" value={d.expiringSoon.length} sub={`${d.recentlyExpired.length} expired in last 30 days`} />
+        <Stat label="New this month" value={d.newThisMonth} />
+      </div>
+
+      <div className="mt-6 grid gap-4 xl:grid-cols-[1.4fr_1fr]">
+        <div className="space-y-4">
+          <Panel title="Renewals due" action={<Link href="/admin/members?status=expiring" className="link text-sm">See all</Link>}>
+            {d.expiringSoon.length === 0 ? (
+              <p className="text-sm text-subtle">No memberships end in the next 7 days.</p>
+            ) : (
+              <ul className="divide-y divide-line">
+                {d.expiringSoon.slice(0, 8).map((m) => {
+                  const left = daysBetween(d.today, m.endDate!);
+                  const wa = waLink(m.phone, `Hi ${m.name}, your Strong Fitness Club membership (${m.code}) ends on ${fmtDate(m.endDate)}. Renew at the front desk or reply here to pay by UPI.`);
+                  return (
+                    <li key={m.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                      <Link href={`/admin/members/${m.id}`} className="min-w-0 hover:text-brand">
+                        <span className="font-medium">{m.name}</span> <span className="text-sm text-subtle">{m.code}</span>
+                        <span className="block text-sm text-muted">
+                          Ends {fmtDate(m.endDate)} · {left === 0 ? "today" : `${left} day${left === 1 ? "" : "s"} left`}
+                        </span>
+                      </Link>
+                      {wa && (
+                        <a href={wa} target="_blank" rel="noopener noreferrer" className="btn btn-secondary !min-h-10 !px-3 text-sm">
+                          Remind on WhatsApp
+                        </a>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Panel>
+
+          {owner && (
+            <Panel title="Sales by month">
+              {d.monthly.length === 0 ? (
+                <p className="text-sm text-subtle">Sales will show here after the first payment.</p>
+              ) : (
+                <ul className="flex h-44 items-end gap-3" aria-label="Monthly sales">
+                  {d.monthly.map((m) => (
+                    <li key={m.month} className="flex h-full flex-1 flex-col items-center justify-end gap-1.5">
+                      <span className="text-xs text-muted tabular-nums">{rupees(m.total)}</span>
+                      <span className="w-full max-w-14 rounded-t-md bg-brand" style={{ height: `${Math.max(4, (m.total / maxMonth) * 100)}%` }} />
+                      <span className="text-xs text-subtle">{new Date(`${m.month}-15`).toLocaleString("en-IN", { month: "short" })}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
+          )}
+
+          {handlesMoney && (
+            <Panel title="Latest payments" action={<Link href="/admin/payments" className="link text-sm">All payments</Link>}>
+              {d.recent.length === 0 ? (
+                <p className="text-sm text-subtle">No payments yet.</p>
+              ) : (
+                <ul className="divide-y divide-line">
+                  {d.recent.map((p) => (
+                    <li key={p.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                      <Link href={`/admin/members/${p.memberId}`} className="min-w-0 truncate hover:text-brand">
+                        {p.name} <span className="text-subtle">· {p.docNo}</span>
+                      </Link>
+                      <span className={`shrink-0 tabular-nums ${p.voided ? "text-subtle line-through" : ""}`}>
+                        {rupees(p.amount)} <span className="text-subtle">{payModeLabel[p.mode]}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
+          )}
+        </div>
+
+        <div className="space-y-4">
+          <Panel title="Team today">
+            <ul className="divide-y divide-line">
+              {d.staff.map((s) => (
+                <li key={s.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                  <span className="min-w-0">
+                    <span className="font-medium">{s.name}</span> <span className="text-subtle">{roleName[s.role]}</span>
+                  </span>
+                  {s.firstLoginToday ? (
+                    <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-emerald-300">Signed in {fmtTime(s.firstLoginToday)}</span>
+                  ) : (
+                    <span className="rounded-md bg-white/10 px-2 py-0.5 text-muted">{s.active ? "Not yet" : "Disabled"}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 text-xs text-subtle">Based on sign-ins. Front-desk QR attendance comes in the next phase.</p>
+          </Panel>
+
+          {handlesMoney && d.todayByMode.length > 0 && (
+            <Panel title="Today by payment mode">
+              <ul className="space-y-2 text-sm">
+                {d.todayByMode.map((m) => (
+                  <li key={m.mode} className="flex justify-between">
+                    <span className="text-muted">{payModeLabel[m.mode]}</span>
+                    <span className="tabular-nums">{rupees(m.total)}</span>
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          )}
+
+          <Panel title="Member strength">
+            <div className="grid grid-cols-2 gap-4 text-sm">
+              {[
+                { t: "Gender", rows: d.genderSplit },
+                { t: "Batch", rows: d.batchSplit },
+              ].map((g) => (
+                <div key={g.t}>
+                  <p className="text-subtle">{g.t}</p>
+                  <ul className="mt-1 space-y-1">
+                    {g.rows.length === 0 && <li className="text-muted">–</li>}
+                    {g.rows.map(([k, v]) => (
+                      <li key={k} className="flex justify-between gap-2">
+                        <span className="capitalize">{k}</span>
+                        <span className="tabular-nums">{v}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </Panel>
+
+          {d.recentlyExpired.length > 0 && (
+            <Panel title="Expired recently" action={<Link href="/admin/members?status=expired" className="link text-sm">See all</Link>}>
+              <ul className="space-y-1.5 text-sm">
+                {d.recentlyExpired.slice(0, 6).map((m) => (
+                  <li key={m.id} className="flex justify-between gap-2">
+                    <Link href={`/admin/members/${m.id}`} className="truncate hover:text-brand">
+                      {m.name}
+                    </Link>
+                    <span className={`shrink-0 rounded-md px-2 py-0.5 text-xs ${statusClass.expired}`}>
+                      {statusLabel.expired} {fmtDate(m.endDate)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}

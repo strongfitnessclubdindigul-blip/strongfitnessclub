@@ -1,0 +1,225 @@
+/**
+ * Single source of truth for all gym content shown on the website.
+ * Later the Admin panel will store these values in the database;
+ * until then, edit this file.
+ *
+ * ⚠️ PLACEHOLDERS: phone, whatsapp, email, social links and trainer
+ * names are dummy values. Replace them before going live.
+ *
+ * Imagery policy: only the gym's own logo and photos (public/images).
+ * Everything else is drawn in code (src/components/Icon.tsx, graphics).
+ */
+
+export const gym = {
+  name: "Strong Fitness Club",
+  shortName: "Strong Fitness",
+  tagline: "Unisex Gym • Dindigul",
+  description:
+    "Strong Fitness Club is a spacious unisex gym in R.M Colony, Dindigul. Open 7 days a week from 5:30 AM to 9 PM with modern strength and cardio equipment, personal trainers, free diet plans and weekly body checkups.",
+  url: process.env.NEXT_PUBLIC_SITE_URL ?? "https://strongfitnessclub.in",
+
+  // ⚠️ DUMMY CONTACT DETAILS – replace before launch, then set contactIsPlaceholder to false
+  // so phone, email and social links are added to the structured data (JSON-LD).
+  contactIsPlaceholder: true,
+  phone: "+91 90000 00000",
+  phoneHref: "tel:+919000000000",
+  whatsapp: "919000000000",
+  email: "info@strongfitnessclub.in",
+
+  address: {
+    line1: "Velu Arcade, 1st Cross",
+    line2: "R.M Colony, 80 Feet Road",
+    city: "Dindigul",
+    state: "Tamil Nadu",
+    pincode: "624001",
+    country: "IN",
+  },
+  mapEmbed:
+    "https://www.google.com/maps?q=Velu+Arcade,+1st+Cross,+R.M+Colony,+80+Feet+Road,+Dindigul+624001&output=embed",
+  mapLink:
+    "https://www.google.com/maps/search/?api=1&query=Velu+Arcade+1st+Cross+R.M+Colony+80+Feet+Road+Dindigul+624001",
+
+  hours: {
+    days: "Open 7 Days",
+    open: "5:30 AM",
+    close: "9:00 PM",
+    opens24: "05:30",
+    closes24: "21:00",
+    note: "No holidays. Open every day, including Sundays.",
+  },
+  batches: [
+    { name: "Morning", time: "5:30 AM – 12:00 PM" },
+    { name: "Evening", time: "12:00 PM – 9:00 PM" },
+  ],
+
+  // ⚠️ DUMMY SOCIAL LINKS – replace before launch
+  social: {
+    instagram: "https://instagram.com/",
+    facebook: "https://facebook.com/",
+    youtube: "https://youtube.com/",
+  },
+} as const;
+
+/** The gym's own assets only. */
+export const images = {
+  logo: "/images/logo-neon.jpg",
+  floor: "/images/gym-interior-2.webp",
+  strength: "/images/gym-interior-1.webp",
+};
+
+export const stats = [
+  { value: "7", label: "Days open" },
+  { value: "15.5h", label: "Every day" },
+  { value: "₹1,000", label: "Per month*" },
+];
+
+/** What every membership includes – kept short for scanning. */
+export const included = [
+  { icon: "apple", title: "Diet plan", text: "Built on the food you already eat." },
+  { icon: "clipboard", title: "Workout chart", text: "Your own plan, updated monthly." },
+  { icon: "scale", title: "Weekly checkup", text: "Weight, BMI & body-fat every week." },
+  { icon: "whatsapp", title: "WhatsApp reports", text: "Your progress, sent to your phone." },
+];
+
+export const programs = [
+  { icon: "flame", title: "Weight Loss", text: "Burn fat with cardio, circuits and a smart diet." },
+  { icon: "muscle", title: "Weight Gain", text: "Build healthy mass with strength and protein." },
+  { icon: "barbell", title: "Strength", text: "Squat, bench, deadlift with coached form." },
+  { icon: "rope", title: "CrossFit", text: "Ropes, kettlebells and full-body conditioning." },
+  { icon: "target", title: "Core Fitness", text: "Better posture, balance and a stronger back." },
+  { icon: "bike", title: "Cardio", text: "Treadmills, spin and air bikes for stamina." },
+  { icon: "bolt", title: "Functional", text: "Mobility, agility and everyday strength." },
+  { icon: "stopwatch", title: "HIIT", text: "Short, intense intervals that torch calories." },
+  { icon: "trophy", title: "Bodybuilding", text: "Hypertrophy splits for serious physique goals." },
+  { icon: "female", title: "Women's Fitness", text: "Toning, strength, PCOD & post-pregnancy care." },
+  { icon: "sprout", title: "Beginners", text: "Guided basics and a gentle start." },
+];
+
+export const facilities = [
+  "Cardio zone",
+  "Strength machines",
+  "Free weights",
+  "Power racks",
+  "Functional area",
+  "Full-length mirrors",
+  "Rubber flooring",
+  "Spacious hall",
+];
+
+export type Plan = {
+  id: string;
+  name: string;
+  price: number;
+  months: number;
+  period: string;
+  featured?: boolean;
+  badge?: string;
+  save?: string;
+};
+
+export const plans: Plan[] = [
+  { id: "monthly", name: "Monthly", price: 1499, months: 1, period: "1 month" },
+  { id: "quarterly", name: "Quarterly", price: 3999, months: 3, period: "3 months", save: "Save ₹498" },
+  { id: "half-yearly", name: "Half-Yearly", price: 6999, months: 6, period: "6 months", save: "Save ₹1,995" },
+  { id: "annual", name: "Annual", price: 11999, months: 12, period: "12 months", featured: true, badge: "Best value", save: "Save ₹5,989" },
+];
+
+export const planIncludes = ["Full gym access", "Personal diet plan", "Workout chart", "Weekly body checkup"];
+
+export const personalTraining = {
+  name: "Personal Training",
+  price: 4500,
+  period: "per month",
+  text: "One-on-one coaching every session, with a fully customised plan.",
+};
+
+export const progressSteps = [
+  { title: "Assess", text: "Height, weight, BMI & health on day one." },
+  { title: "Plan", text: "Diet + workout chart sent to WhatsApp." },
+  { title: "Check", text: "Body re-measured every week." },
+  { title: "Celebrate", text: "Weekly cards, monthly reports." },
+];
+
+/** Placeholder coaching roles – replace with real trainer names & photos. */
+export const trainers: {
+  initials: string;
+  role: string;
+  focus: string;
+  photo?: string;
+  look: { skin: string; hair: string; shirt: string; style: "short" | "buzz" | "ponytail" | "curly"; beard?: boolean };
+}[] = [
+  // look = drawn portrait used until a real photo is added (set photo: "/images/coaches/head-coach.webp")
+  { initials: "HC", role: "Head Coach", focus: "Strength & bodybuilding", look: { skin: "#8a5a3c", hair: "#1a1410", shirt: "#ffc72c", style: "short", beard: true } },
+  { initials: "WC", role: "Women's Coach", focus: "Toning, core & mobility", look: { skin: "#a86f4c", hair: "#16100c", shirt: "#f4f3ef", style: "ponytail" } },
+  { initials: "SC", role: "Strength Coach", focus: "Powerlifting & weight gain", look: { skin: "#6e452d", hair: "#120e0b", shirt: "#2e2e2e", style: "buzz", beard: true } },
+  { initials: "CC", role: "Conditioning Coach", focus: "CrossFit, HIIT & fat loss", look: { skin: "#94603f", hair: "#1c1612", shirt: "#ffc72c", style: "curly" } },
+];
+
+export const faqs = [
+  {
+    q: "What are the gym timings?",
+    a: "We are open 7 days a week, including Sundays, from 5:30 AM to 9:00 PM. There are no holidays.",
+  },
+  {
+    q: "Is the diet plan really free?",
+    a: "Yes. Every member gets a personalised diet plan and workout chart at no extra cost, sent to your WhatsApp.",
+  },
+  {
+    q: "Is this gym for both men and women?",
+    a: "Yes, Strong Fitness Club is a unisex gym with dedicated programs for women's fitness.",
+  },
+  {
+    q: "I am a complete beginner. Can I join?",
+    a: "Absolutely. Our trainers will start you on a beginner program with machine orientation and correct form.",
+  },
+  {
+    q: "What is the minimum age to join?",
+    a: "The minimum age is 14 years. Members below 18 need parent consent at the time of admission.",
+  },
+  {
+    q: "Can I get a refund or transfer my membership?",
+    a: "Fees once paid are non-refundable and memberships are non-transferable. Missed days are extended only for valid medical reasons with proof.",
+  },
+  {
+    q: "How do I pay?",
+    a: "You can pay by Cash, Card or UPI at the gym. Renewal reminders with our UPI and bank details are sent to your WhatsApp and email.",
+  },
+  {
+    q: "What should I bring?",
+    a: "Sports shoes and gym wear are mandatory. Please bring a towel and a water bottle.",
+  },
+];
+
+/** Terms & Conditions – copied from the gym's admission form. */
+export const terms = [
+  { title: "Membership is non-transferable", text: "Members cannot transfer their membership to another person." },
+  { title: "Proper attire & essentials required", text: "Sports shoes and gym wear are mandatory. Members must bring a towel and water bottle." },
+  { title: "Use equipment responsibly", text: "Members must handle gym equipment carefully. Any damages caused due to misuse may be chargeable." },
+  { title: "Timings must be followed", text: "Members must strictly adhere to their time slots." },
+  { title: "Cleanliness and hygiene", text: "Use a towel, sanitise equipment after use, and maintain personal hygiene." },
+  { title: "Personal belongings", text: "The gym is not responsible for lost or stolen items." },
+  { title: "Trainer instructions", text: "Follow your trainer's guidance to avoid injury." },
+  { title: "Medical fitness", text: "Members should consult a doctor before starting workouts. The gym is not responsible for any health issues." },
+  { title: "Zero tolerance for misconduct", text: "Misbehaviour with staff or other members will lead to termination of membership." },
+  { title: "Fees & refunds", text: "Fees once paid are non-refundable under any circumstances." },
+  { title: "Mobile phone usage", text: "Avoid talking loudly or taking video calls inside the gym." },
+  { title: "No outside trainers", text: "Only in-house certified trainers are allowed to train clients inside the gym." },
+  { title: "Payment deadline", text: "Monthly or package fees must be paid on or before the due date." },
+  { title: "Leave policy", text: "Missed days or holidays will not be extended unless under a valid medical reason (with proof)." },
+  { title: "Age restriction", text: "Minimum age for gym admission is 14 years. Members below 18 should have parent consent." },
+];
+
+/** The first three render before the Calculators menu in the navbar. */
+export const navLinks = [
+  { href: "/exercises", label: "Exercises" },
+  { href: "/#programs", label: "Programs" },
+  { href: "/#pricing", label: "Pricing" },
+  { href: "/#gym", label: "The Gym" },
+  { href: "/#contact", label: "Contact" },
+];
+
+export const formatINR = (n: number) =>
+  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(n);
+
+export const whatsappLink = (text?: string) =>
+  `https://wa.me/${gym.whatsapp}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
