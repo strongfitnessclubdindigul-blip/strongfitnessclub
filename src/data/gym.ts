@@ -21,10 +21,10 @@ export const gym = {
   phone: "+91 86672 72846",
   phoneHref: "tel:+918667272846",
   whatsapp: "918667272846",
-  // ⚠️ DUMMY EMAIL + SOCIAL LINKS – replace, then set contactIsPlaceholder to false so they
-  // are added to the structured data (JSON-LD). The phone number above is real and always included.
+  email: "strongfitnessclubdindigul@gmail.com",
+  // ⚠️ DUMMY SOCIAL LINKS (below) – replace, then set contactIsPlaceholder to false so they are
+  // added to the structured data (JSON-LD). Phone and email above are real and always included.
   contactIsPlaceholder: true,
-  email: "info@strongfitnessclub.in",
 
   address: {
     line1: "R.M Colony, 1st Cross",
