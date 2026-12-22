@@ -27,7 +27,7 @@ export function Footer() {
             </div>
             <p className="mt-4 max-w-xs text-[0.95rem] text-muted">A unisex gym on 80 Feet Road, Dindigul. Diet plan, workout chart and a weekly body check with every membership.</p>
             <div className="mt-5 flex gap-2">
-              {(["instagram", "facebook", "youtube"] as const).map((s) => (
+              {(["instagram", "facebook", "youtube"] as const).filter((s) => gym.social[s]).map((s) => (
                 <a
                   key={s}
                   href={gym.social[s]}

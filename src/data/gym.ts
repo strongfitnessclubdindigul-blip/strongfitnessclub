@@ -3,7 +3,7 @@
  * Later the Admin panel will store these values in the database;
  * until then, edit this file.
  *
- * ⚠️ PLACEHOLDERS: email, social links and trainer names are dummy values.
+ * ⚠️ PLACEHOLDERS: trainer names are dummy values.
  * Replace them before going live.
  *
  * Imagery policy: only the gym's own logo and photos (public/images).
@@ -22,9 +22,8 @@ export const gym = {
   phoneHref: "tel:+918667272846",
   whatsapp: "918667272846",
   email: "strongfitnessclubdindigul@gmail.com",
-  // ⚠️ DUMMY SOCIAL LINKS (below) – replace, then set contactIsPlaceholder to false so they are
-  // added to the structured data (JSON-LD). Phone and email above are real and always included.
-  contactIsPlaceholder: true,
+  // Phone, email and social links are real, so they go into the structured data (JSON-LD).
+  contactIsPlaceholder: false,
 
   address: {
     line1: "R.M Colony, 1st Cross",
@@ -61,11 +60,10 @@ export const gym = {
   ],
 
   // ⚠️ DUMMY SOCIAL LINKS – replace before launch
+  // Add facebook / youtube here later; the footer shows whatever is listed.
   social: {
-    instagram: "https://instagram.com/",
-    facebook: "https://facebook.com/",
-    youtube: "https://youtube.com/",
-  },
+    instagram: "https://www.instagram.com/strongfitnessclub_dgl/",
+  } as Partial<Record<"instagram" | "facebook" | "youtube", string>>,
 } as const;
 
 /** The gym's own assets only. */
