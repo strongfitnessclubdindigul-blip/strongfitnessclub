@@ -13,7 +13,7 @@ export function Facilities() {
           eyebrow="The gym"
           title={
             <>
-              Built for serious training. <span className="text-brand">Open every day.</span>
+              Built for serious training. <span className="text-brand">Open all 7 days.</span>
             </>
           }
         />
@@ -36,10 +36,14 @@ export function Facilities() {
               <Icon name="clock" className="h-6 w-6" />
             </span>
             <div>
-              <p className="font-display text-4xl">
-                {gym.hours.opens24} – {gym.hours.closes24}
-              </p>
-              <p className="mt-2 font-medium">Every day. Sundays too. No holidays.</p>
+              <ul className="space-y-3">
+                {gym.hours.lines.map((h) => (
+                  <li key={h.days}>
+                    <p className="text-sm font-semibold uppercase">{h.days}</p>
+                    <p className="font-display text-2xl leading-tight">{h.time.replace(", ", " & ")}</p>
+                  </li>
+                ))}
+              </ul>
             </div>
           </FadeUp>
 

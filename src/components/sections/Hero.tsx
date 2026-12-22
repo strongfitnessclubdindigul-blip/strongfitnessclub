@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { gym, stats, whatsappLink } from "@/data/gym";
+import { formatINR, gym, personalTraining, plans, whatsappLink } from "@/data/gym";
 import { Icon } from "../Icon";
 import { PlateGraphic } from "../PlateGraphic";
 import { FadeUp } from "../motion/Reveal";
 
 export function Hero() {
+  const monthly = plans.find((p) => p.months === 1) ?? plans[0];
   return (
     <section id="home" className="relative overflow-hidden pt-32 pb-20 sm:pt-40 sm:pb-28">
       {/* soft backdrop */}
@@ -17,7 +18,7 @@ export function Hero() {
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand/60" />
               <span className="relative inline-flex h-2 w-2 rounded-full bg-brand" />
             </span>
-            Open daily · {gym.hours.open} – {gym.hours.close}
+            {gym.hours.short}
           </span>
 
           <h1 className="mt-7 font-display text-[2.9rem] sm:text-6xl lg:text-[4.4rem]">
@@ -30,7 +31,33 @@ export function Hero() {
             Dindigul&apos;s unisex gym with expert coaches, a free diet plan and a body checkup every week.
           </p>
 
-          <div className="mt-9 flex flex-col gap-3 sm:flex-row">
+          {/* Prices, big and first, so people see them without scrolling */}
+          <div className="mt-8 grid gap-3 sm:grid-cols-2">
+            <Link href="/#pricing" className="group rounded-2xl bg-brand p-5 text-ink transition hover:-translate-y-0.5">
+              <p className="text-sm font-bold tracking-wide uppercase">Gym membership</p>
+              <p className="mt-1 font-display text-[2.6rem] leading-none sm:text-5xl">
+                {formatINR(monthly.price)}
+                <span className="ml-1 font-sans text-lg font-bold">/ month</span>
+              </p>
+              <p className="mt-2 text-sm font-semibold text-ink/80">Diet plan + weekly body check included</p>
+            </Link>
+            <a
+              href={whatsappLink(`Hi! I'm interested in Personal Training (${formatINR(personalTraining.price)} offer) at Strong Fitness Club.`)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="relative rounded-2xl border-2 border-brand bg-card p-5 transition hover:-translate-y-0.5"
+            >
+              <span className="absolute -top-3 right-4 rounded-full bg-[#e11d48] px-3 py-1 text-xs font-bold tracking-wide text-white uppercase">Offer</span>
+              <p className="text-sm font-bold tracking-wide text-brand uppercase">Personal trainer</p>
+              <p className="mt-1 flex items-baseline gap-2">
+                <span className="font-display text-[2.6rem] leading-none sm:text-5xl">{formatINR(personalTraining.price)}</span>
+                <span className="text-lg font-semibold text-subtle line-through">{formatINR(personalTraining.regularPrice)}</span>
+              </p>
+              <p className="mt-2 text-sm font-semibold text-muted">Per month · gym membership included</p>
+            </a>
+          </div>
+
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row">
             <Link href="/#pricing" className="btn btn-primary">
               View plans <Icon name="arrow" className="h-5 w-5" />
             </Link>
@@ -44,15 +71,6 @@ export function Hero() {
             </a>
           </div>
 
-          <dl className="mt-12 flex gap-10">
-            {stats.map((s) => (
-              <div key={s.label} className="flex flex-col-reverse">
-                <dt className="mt-1 text-sm text-subtle">{s.label}</dt>
-                <dd className="font-display text-3xl">{s.value}</dd>
-              </div>
-            ))}
-          </dl>
-          <p className="mt-3 text-xs text-subtle">*On the annual plan</p>
         </FadeUp>
 
         <FadeUp delay={0.15} className="relative mx-auto w-full max-w-[460px]">

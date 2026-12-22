@@ -83,7 +83,8 @@ export function gymLd() {
     url: siteUrl,
     logo: absolute("/images/logo-neon.jpg"),
     image: [absolute("/images/gym-interior-1.webp"), absolute("/images/gym-interior-2.webp")],
-    ...(confirmed ? { telephone: gym.phone.replace(/\s/g, ""), email: gym.email, sameAs: Object.values(gym.social) } : {}),
+    telephone: gym.phone.replace(/\s/g, ""),
+    ...(confirmed ? { email: gym.email, sameAs: Object.values(gym.social) } : {}),
     priceRange: "₹1,499–₹11,999",
     currenciesAccepted: "INR",
     paymentAccepted: "Cash, Credit Card, Debit Card, UPI",
@@ -98,14 +99,7 @@ export function gymLd() {
     },
     hasMap: gym.mapLink,
     areaServed: { "@type": "City", name: "Dindigul" },
-    openingHoursSpecification: [
-      {
-        "@type": "OpeningHoursSpecification",
-        dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
-        opens: gym.hours.opens24,
-        closes: gym.hours.closes24,
-      },
-    ],
+    openingHoursSpecification: gym.hours.spec.map((h) => ({ "@type": "OpeningHoursSpecification", dayOfWeek: h.days, opens: h.opens, closes: h.closes })),
   };
 }
 

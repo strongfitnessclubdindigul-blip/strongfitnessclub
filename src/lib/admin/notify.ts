@@ -123,7 +123,7 @@ export const templates = {
       `Your membership card (show this QR at the front desk):`,
       p.cardUrl,
       ``,
-      `Timings: every day, ${gym.hours.open} – ${gym.hours.close}.`,
+      `Timings: ${gym.hours.lines.map((h) => `${h.days} ${h.time}`).join("; ")}.`,
       `See you at the gym!`,
       `– Team ${gym.name}`,
     ]

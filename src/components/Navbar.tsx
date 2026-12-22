@@ -241,7 +241,7 @@ export function Navbar() {
             Join now
           </Link>
           <p className="mt-3 text-center text-sm text-subtle">
-            Open daily · {gym.hours.open} – {gym.hours.close}
+            {gym.hours.short}
           </p>
         </div></div>
       )}

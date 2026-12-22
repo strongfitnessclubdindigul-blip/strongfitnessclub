@@ -77,12 +77,16 @@ export function Pricing() {
               <Icon name="users" className="h-6 w-6" />
             </span>
             <div>
-              <h3 className="text-lg font-semibold">{personalTraining.name}</h3>
+              <h3 className="flex items-center gap-2 text-lg font-semibold">
+                {personalTraining.name}
+                <span className="rounded-full bg-[#e11d48] px-2.5 py-0.5 text-xs font-bold text-white uppercase">Offer</span>
+              </h3>
               <p className="text-[0.95rem] text-muted">{personalTraining.text}</p>
             </div>
           </div>
           <div className="flex items-center gap-5">
             <p className="font-display text-3xl whitespace-nowrap">
+              <span className="mr-2 font-sans text-lg font-semibold text-subtle line-through">{formatINR(personalTraining.regularPrice)}</span>
               {formatINR(personalTraining.price)}
               <span className="text-base font-normal text-subtle"> /mo</span>
             </p>

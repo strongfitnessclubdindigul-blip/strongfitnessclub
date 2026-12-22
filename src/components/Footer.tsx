@@ -12,7 +12,7 @@ export function Footer() {
         <div className="flex flex-col items-start justify-between gap-6 rounded-2xl bg-brand p-7 text-ink sm:p-10 md:flex-row md:items-center">
           <div>
             <p className="font-display text-3xl sm:text-4xl">Come in and look around.</p>
-            <p className="mt-2 font-medium text-ink/80">Meet a coach and get measured. Any day, {gym.hours.open} – {gym.hours.close}.</p>
+            <p className="mt-2 font-medium text-ink/80">Meet a coach and get measured. {gym.hours.short}.</p>
           </div>
           <a href={whatsappLink("Hi! I'd like to visit Strong Fitness Club.")} target="_blank" rel="noopener noreferrer" className="btn btn-dark shrink-0">
             <Icon name="whatsapp" className="h-5 w-5" /> Book a visit
@@ -79,9 +79,12 @@ export function Footer() {
                   {gym.email}
                 </a>
               </li>
-              <li>
-                {gym.hours.open} – {gym.hours.close}, daily
-              </li>
+              {gym.hours.lines.map((h) => (
+                <li key={h.days}>
+                  <span className="block text-paper">{h.days}</span>
+                  {h.time}
+                </li>
+              ))}
             </ul>
           </div>
         </div>

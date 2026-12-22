@@ -3,8 +3,8 @@
  * Later the Admin panel will store these values in the database;
  * until then, edit this file.
  *
- * ⚠️ PLACEHOLDERS: phone, whatsapp, email, social links and trainer
- * names are dummy values. Replace them before going live.
+ * ⚠️ PLACEHOLDERS: email, social links and trainer names are dummy values.
+ * Replace them before going live.
  *
  * Imagery policy: only the gym's own logo and photos (public/images).
  * Everything else is drawn in code (src/components/Icon.tsx, graphics).
@@ -15,41 +15,49 @@ export const gym = {
   shortName: "Strong Fitness",
   tagline: "Unisex Gym • Dindigul",
   description:
-    "Strong Fitness Club is a spacious unisex gym in R.M Colony, Dindigul. Open 7 days a week from 5:30 AM to 9 PM with modern strength and cardio equipment, personal trainers, free diet plans and weekly body checkups.",
+    "Strong Fitness Club is a spacious unisex gym in R.M Colony, Dindigul. Open Monday to Saturday 5:30–10 AM and 4–9 PM, and Sunday 7–10 AM, with modern strength and cardio equipment, personal trainers, free diet plans and weekly body checkups.",
   url: process.env.NEXT_PUBLIC_SITE_URL ?? "https://strongfitnessclub.in",
 
-  // ⚠️ DUMMY CONTACT DETAILS – replace before launch, then set contactIsPlaceholder to false
-  // so phone, email and social links are added to the structured data (JSON-LD).
+  phone: "+91 86672 72846",
+  phoneHref: "tel:+918667272846",
+  whatsapp: "918667272846",
+  // ⚠️ DUMMY EMAIL + SOCIAL LINKS – replace, then set contactIsPlaceholder to false so they
+  // are added to the structured data (JSON-LD). The phone number above is real and always included.
   contactIsPlaceholder: true,
-  phone: "+91 90000 00000",
-  phoneHref: "tel:+919000000000",
-  whatsapp: "919000000000",
   email: "info@strongfitnessclub.in",
 
   address: {
-    line1: "Velu Arcade, 1st Cross",
-    line2: "R.M Colony, 80 Feet Road",
+    line1: "R.M Colony, 1st Cross",
+    line2: "80 Feet Road, Settinaickenpatti",
     city: "Dindigul",
     state: "Tamil Nadu",
     pincode: "624001",
     country: "IN",
   },
   mapEmbed:
-    "https://www.google.com/maps?q=Velu+Arcade,+1st+Cross,+R.M+Colony,+80+Feet+Road,+Dindigul+624001&output=embed",
+    "https://www.google.com/maps?q=Strong+Fitness+Club,+1st+Cross,+R.M+Colony,+80+Feet+Road,+Settinaickenpatti,+Dindigul+624001&output=embed",
   mapLink:
-    "https://www.google.com/maps/search/?api=1&query=Velu+Arcade+1st+Cross+R.M+Colony+80+Feet+Road+Dindigul+624001",
+    "https://www.google.com/maps/search/?api=1&query=Strong+Fitness+Club+1st+Cross+R.M+Colony+80+Feet+Road+Settinaickenpatti+Dindigul+624001",
 
+  /** Opening hours. `short` is for tight spaces, `lines` for lists. */
   hours: {
-    days: "Open 7 Days",
-    open: "5:30 AM",
-    close: "9:00 PM",
-    opens24: "05:30",
-    closes24: "21:00",
-    note: "No holidays. Open every day, including Sundays.",
+    short: "Mon–Sat 5:30–10 AM & 4–9 PM · Sun 7–10 AM",
+    lines: [
+      { days: "Monday – Saturday", time: "5:30 AM – 10:00 AM, 4:00 PM – 9:00 PM" },
+      { days: "Sunday", time: "7:00 AM – 10:00 AM" },
+    ],
+    // For structured data (24-hour clock)
+    spec: [
+      { days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], opens: "05:30", closes: "10:00" },
+      { days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], opens: "16:00", closes: "21:00" },
+      { days: ["Sunday"], opens: "07:00", closes: "10:00" },
+    ],
+    note: "Open all 7 days. Sunday mornings only.",
   },
   batches: [
-    { name: "Morning", time: "5:30 AM – 12:00 PM" },
-    { name: "Evening", time: "12:00 PM – 9:00 PM" },
+    { name: "Morning", time: "5:30 AM – 10:00 AM" },
+    { name: "Evening", time: "4:00 PM – 9:00 PM" },
+    { name: "Sunday", time: "7:00 AM – 10:00 AM" },
   ],
 
   // ⚠️ DUMMY SOCIAL LINKS – replace before launch
@@ -69,7 +77,6 @@ export const images = {
 
 export const stats = [
   { value: "7", label: "Days open" },
-  { value: "15.5h", label: "Every day" },
   { value: "₹1,000", label: "Per month*" },
 ];
 
@@ -85,6 +92,7 @@ export const programs = [
   { icon: "flame", title: "Weight Loss", text: "Burn fat with cardio, circuits and a smart diet." },
   { icon: "muscle", title: "Weight Gain", text: "Build healthy mass with strength and protein." },
   { icon: "barbell", title: "Strength", text: "Squat, bench, deadlift with coached form." },
+  { icon: "trophy", title: "Powerlifting", text: "Meet-style squat, bench and deadlift training to lift your heaviest." },
   { icon: "rope", title: "CrossFit", text: "Ropes, kettlebells and full-body conditioning." },
   { icon: "target", title: "Core Fitness", text: "Better posture, balance and a stronger back." },
   { icon: "bike", title: "Cardio", text: "Treadmills, spin and air bikes for stamina." },
@@ -129,8 +137,11 @@ export const planIncludes = ["Full gym access", "Personal diet plan", "Workout c
 export const personalTraining = {
   name: "Personal Training",
   price: 4500,
+  /** Regular price before the offer */
+  regularPrice: 5000,
+  includesGym: true,
   period: "per month",
-  text: "One-on-one coaching every session, with a fully customised plan.",
+  text: "One-on-one coaching every session and a fully customised plan. Gym membership included.",
 };
 
 export const progressSteps = [
@@ -158,7 +169,7 @@ export const trainers: {
 export const faqs = [
   {
     q: "What are the gym timings?",
-    a: "We are open 7 days a week, including Sundays, from 5:30 AM to 9:00 PM. There are no holidays.",
+    a: "Monday to Saturday: 5:30 AM to 10:00 AM and 4:00 PM to 9:00 PM. Sunday: 7:00 AM to 10:00 AM.",
   },
   {
     q: "Is the diet plan really free?",

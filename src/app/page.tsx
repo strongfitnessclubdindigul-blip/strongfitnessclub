@@ -8,7 +8,6 @@ import { Programs } from "@/components/sections/Programs";
 import { Facilities } from "@/components/sections/Facilities";
 import { Progress } from "@/components/sections/Progress";
 import { Pricing } from "@/components/sections/Pricing";
-import { Trainers } from "@/components/sections/Trainers";
 import { BmiCalculator } from "@/components/sections/BmiCalculator";
 import { Faq } from "@/components/sections/Faq";
 import { Contact } from "@/components/sections/Contact";
@@ -18,7 +17,7 @@ import { pageMeta } from "@/lib/seo";
 export const metadata = pageMeta({
   title: `${gym.name}: Unisex Gym in R.M Colony, Dindigul`,
   description:
-    "Unisex gym on 80 Feet Road, Dindigul. Open 7 days, 5:30 AM to 9 PM. Every plan includes a diet plan, workout chart and weekly body check. Plans from ₹1,499.",
+    "Unisex gym on 80 Feet Road, Dindigul. Mon–Sat 5:30–10 AM & 4–9 PM, Sun 7–10 AM. Every plan includes a diet plan, workout chart and weekly body check. Plans from ₹1,499.",
   path: "/",
   absoluteTitle: true,
 });
@@ -41,7 +40,6 @@ export default function Home() {
         <Facilities />
         <Progress />
         <Pricing />
-        <Trainers />
         <BmiCalculator />
         <Faq />
         <Contact />

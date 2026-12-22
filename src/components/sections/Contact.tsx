@@ -63,7 +63,7 @@ export function Contact() {
     { icon: "map", label: "Address", value: `${gym.address.line1}, ${gym.address.line2}, ${gym.address.city} ${gym.address.pincode}`, href: gym.mapLink },
     { icon: "phone", label: "Call", value: gym.phone, href: gym.phoneHref },
     { icon: "mail", label: "Email", value: gym.email, href: `mailto:${gym.email}` },
-    { icon: "clock", label: "Hours", value: `Every day · ${gym.hours.open} – ${gym.hours.close}` },
+    { icon: "clock", label: "Hours", value: gym.hours.lines.map((h) => `${h.days}: ${h.time}`).join(" · ") },
   ];
 
   return (
