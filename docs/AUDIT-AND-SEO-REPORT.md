@@ -86,7 +86,7 @@ Measure after deployment (owner action): run PageSpeed Insights on `/`, `/calcul
 | Placeholder contact data | ✅ kept **out** of schema until `contactIsPlaceholder` is set to `false` in `src/data/gym.ts` |
 | `llms.txt` | ✅ `/llms.txt` generated from the same data as the pages |
 | Search Console / Bing verification | ✅ ready: set `GOOGLE_SITE_VERIFICATION` / `BING_SITE_VERIFICATION` env vars |
-| Analytics | ✅ Google Tag Manager (GTM-N23G3ZLJ) with consent banner; loads only after "Allow", never on admin/card/receipt pages |
+| Analytics | ✅ Google Tag Manager (GTM-N23G3ZLJ) in `<head>` with Consent Mode v2: no analytics cookies until "Allow", never on admin/card/receipt pages |
 
 Tracked GA4 events once enabled: `whatsapp_click`, `phone_click`, `email_click`, `directions_click`, `generate_lead` (enquiry form). Mark `generate_lead` and `whatsapp_click` as key events in GA4.
 

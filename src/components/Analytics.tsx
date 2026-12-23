@@ -1,21 +1,16 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import Script from "next/script";
 import { useEffect, useState } from "react";
 
 /**
- * Google Tag Manager, loaded only after the visitor allows it.
+ * Cookie choice and click tracking. Tag Manager itself is loaded in <head> by GtmHead.tsx
+ * with all storage denied; this component asks the visitor and sends the answer.
  *
- * - Container GTM-N23G3ZLJ (NEXT_PUBLIC_GTM_ID overrides it). Google Analytics 4 is added
- *   as a tag inside Tag Manager, not here, so visits are never counted twice.
- * - Never loaded on /admin, /card or /receipt: those pages and their addresses hold member data.
- * - Consent Mode v2 defaults: everything denied; analytics_storage granted on "Allow".
  * - Ad storage, ad personalisation and user data are never granted (no ads on this site).
  * - Pushes the actions that matter to the gym to the dataLayer (use them as Custom Event triggers):
  *   whatsapp_click, phone_click, email_click, directions_click, generate_lead (enquiry form).
  */
-const GTM_ID = process.env.NEXT_PUBLIC_GTM_ID || "GTM-N23G3ZLJ";
 const PRIVATE_PAGE = /^\/(admin|card|receipt)(\/|$)/;
 const KEY = "sfc-consent";
 type Choice = "granted" | "denied";
@@ -45,7 +40,7 @@ export function Analytics() {
 
   // Delegated click tracking for contact actions
   useEffect(() => {
-    if (choice !== "granted" || isPrivate) return;
+    if (isPrivate) return;
     const track = (event: string, data: object) => window.dataLayer?.push({ event, ...data });
     const onClick = (e: MouseEvent) => {
       const a = (e.target as Element | null)?.closest?.("a");
@@ -66,7 +61,7 @@ export function Analytics() {
       document.removeEventListener("click", onClick, { capture: true });
       document.removeEventListener("submit", onSubmit, { capture: true });
     };
-  }, [choice, isPrivate]);
+  }, [isPrivate]);
 
   if (isPrivate) return null;
 
@@ -78,17 +73,6 @@ export function Analytics() {
 
   return (
     <>
-      {choice === "granted" && (
-        <>
-          <Script id="gtm" strategy="afterInteractive">
-            {`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}window.gtag=gtag;
-gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'granted'});
-dataLayer.push({'gtm.start':new Date().getTime(),event:'gtm.js'});`}
-          </Script>
-          <Script src={`https://www.googletagmanager.com/gtm.js?id=${GTM_ID}`} strategy="afterInteractive" />
-        </>
-      )}
-
       {choice === null && (
         <div
           role="region"
@@ -96,7 +80,7 @@ dataLayer.push({'gtm.start':new Date().getTime(),event:'gtm.js'});`}
           className="fixed inset-x-3 bottom-3 z-[55] mx-auto max-w-xl rounded-xl border border-white/15 bg-[#111] p-4 shadow-pop sm:inset-x-6 sm:bottom-6 sm:p-5"
         >
           <p className="text-[0.95rem]">
-            Can we use Google Analytics to see which pages are useful? It sets cookies but no ads, and you can change this any time.{" "}
+            Can we use Google Analytics cookies to see which pages are useful? No ads, and you can change this any time.{" "}
             <a href="/privacy" className="link">
               Privacy policy
             </a>

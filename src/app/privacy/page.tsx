@@ -43,8 +43,9 @@ const sections = [
     h: "Cookies and website analytics",
     p: [
       "The website works without cookies. The calculators and exercise tools run in your browser and nothing you enter into them is sent to us.",
-      "Google Tag Manager and Google Analytics only load after you choose “Allow” on the cookie notice. They tell us which pages are visited and which buttons (such as WhatsApp or Call) are used, in aggregate. IP addresses are not stored by Google Analytics 4.",
-      "You can change your choice at any time with the “Cookie settings” link in the footer. Choosing “Decline” keeps analytics off.",
+      "We use Google Tag Manager and Google Analytics to see which pages are visited and which buttons (such as WhatsApp or Call) are used, in aggregate. Analytics cookies are set only after you choose “Allow” on the cookie notice. Without that, Google receives only basic, cookie-free signals about the visit. We never allow advertising cookies.",
+      "These tools are not loaded on the staff area, membership cards or receipts.",
+      "You can change your choice at any time with the “Cookie settings” link in the footer. Choosing “Decline” keeps analytics cookies off.",
     ],
   },
 ];
