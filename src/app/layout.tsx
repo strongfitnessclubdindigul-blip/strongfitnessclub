@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Suspense } from "react";
 import { Archivo, Inter } from "next/font/google";
 import { gym } from "@/data/gym";
 import { JsonLd } from "@/components/JsonLd";
@@ -50,7 +51,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </a>
         <JsonLd data={[gymLd(), websiteLd()]} />
         {children}
-        <Analytics />
+        {/* Reads the current path, so it needs its own boundary on dynamic routes */}
+        <Suspense fallback={null}>
+          <Analytics />
+        </Suspense>
       </body>
     </html>
   );

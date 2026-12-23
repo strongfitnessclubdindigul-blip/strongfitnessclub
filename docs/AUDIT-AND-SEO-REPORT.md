@@ -86,7 +86,7 @@ Measure after deployment (owner action): run PageSpeed Insights on `/`, `/calcul
 | Placeholder contact data | ✅ kept **out** of schema until `contactIsPlaceholder` is set to `false` in `src/data/gym.ts` |
 | `llms.txt` | ✅ `/llms.txt` generated from the same data as the pages |
 | Search Console / Bing verification | ✅ ready: set `GOOGLE_SITE_VERIFICATION` / `BING_SITE_VERIFICATION` env vars |
-| Analytics | ✅ GA4 loader with consent banner; loads only after "Allow"; set `NEXT_PUBLIC_GA_ID` |
+| Analytics | ✅ Google Tag Manager (GTM-N23G3ZLJ) with consent banner; loads only after "Allow", never on admin/card/receipt pages |
 
 Tracked GA4 events once enabled: `whatsapp_click`, `phone_click`, `email_click`, `directions_click`, `generate_lead` (enquiry form). Mark `generate_lead` and `whatsapp_click` as key events in GA4.
 
@@ -109,7 +109,7 @@ Tracked GA4 events once enabled: `whatsapp_click`, `phone_click`, `email_click`,
 | **Critical** | Deploy to Vercel and set `NEXT_PUBLIC_SITE_URL` to the real domain | Canonicals, sitemap and schema use this URL |
 | **Critical** | Create/claim the **Google Business Profile** with the exact same name, address and hours as the site; add photos; pick category "Gym" | Local pack ("gym near me", "gym in Dindigul") is driven mostly by the Business Profile, not the website |
 | **High** | Verify the domain in **Google Search Console** (paste the token into `GOOGLE_SITE_VERIFICATION`), submit `/sitemap.xml` | Indexing, coverage and Core Web Vitals reports |
-| **High** | Create a **GA4** property, put the ID in `NEXT_PUBLIC_GA_ID` | Measure enquiries and WhatsApp clicks |
+| **High** | Create a **GA4** property and add it as a Google tag inside Tag Manager, then publish the container | Measure enquiries and WhatsApp clicks |
 | **High** | Ask real members for Google reviews (in person / WhatsApp after the first month). Never buy or write reviews | Reviews are a top local ranking factor; fake ones risk suspension |
 | **High** | Supply real trainer names, photos and certifications | Trust (E-E-A-T) and better coach section |
 | **Medium** | Same name/address/phone on JustDial, Sulekha, Instagram, Facebook (NAP consistency) | Local citations |

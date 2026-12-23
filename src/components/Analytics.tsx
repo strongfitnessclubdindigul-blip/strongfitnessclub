@@ -1,18 +1,22 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import Script from "next/script";
 import { useEffect, useState } from "react";
 
 /**
- * Google Analytics 4, loaded only after the visitor allows it.
+ * Google Tag Manager, loaded only after the visitor allows it.
  *
- * - Does nothing at all unless NEXT_PUBLIC_GA_ID (e.g. "G-XXXXXXX") is set in Vercel.
+ * - Container GTM-N23G3ZLJ (NEXT_PUBLIC_GTM_ID overrides it). Google Analytics 4 is added
+ *   as a tag inside Tag Manager, not here, so visits are never counted twice.
+ * - Never loaded on /admin, /card or /receipt: those pages and their addresses hold member data.
  * - Consent Mode v2 defaults: everything denied; analytics_storage granted on "Allow".
  * - Ad storage, ad personalisation and user data are never granted (no ads on this site).
- * - Tracks the actions that matter to the gym as GA4 events:
+ * - Pushes the actions that matter to the gym to the dataLayer (use them as Custom Event triggers):
  *   whatsapp_click, phone_click, email_click, directions_click, generate_lead (enquiry form).
  */
-const GA_ID = process.env.NEXT_PUBLIC_GA_ID;
+const GTM_ID = process.env.NEXT_PUBLIC_GTM_ID || "GTM-N23G3ZLJ";
+const PRIVATE_PAGE = /^\/(admin|card|receipt)(\/|$)/;
 const KEY = "sfc-consent";
 type Choice = "granted" | "denied";
 
@@ -27,10 +31,10 @@ export const OPEN_CONSENT_EVENT = "sfc:open-consent";
 
 export function Analytics() {
   const [choice, setChoice] = useState<Choice | null | undefined>(undefined);
+  const isPrivate = PRIVATE_PAGE.test(usePathname() ?? "");
 
   // Read the saved choice once on the client (undefined = not read yet, null = never asked)
   useEffect(() => {
-    if (!GA_ID) return;
     const saved = localStorage.getItem(KEY) as Choice | null;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time read of browser storage
     setChoice(saved);
@@ -41,19 +45,20 @@ export function Analytics() {
 
   // Delegated click tracking for contact actions
   useEffect(() => {
-    if (choice !== "granted") return;
+    if (choice !== "granted" || isPrivate) return;
+    const track = (event: string, data: object) => window.dataLayer?.push({ event, ...data });
     const onClick = (e: MouseEvent) => {
       const a = (e.target as Element | null)?.closest?.("a");
-      if (!a || !window.gtag) return;
+      if (!a) return;
       const href = a.getAttribute("href") ?? "";
       const where = { link_url: href.split("?")[0], page_path: location.pathname };
-      if (href.includes("wa.me/")) window.gtag("event", "whatsapp_click", where);
-      else if (href.startsWith("tel:")) window.gtag("event", "phone_click", where);
-      else if (href.startsWith("mailto:")) window.gtag("event", "email_click", where);
-      else if (href.includes("google.com/maps")) window.gtag("event", "directions_click", where);
+      if (href.includes("wa.me/")) track("whatsapp_click", where);
+      else if (href.startsWith("tel:")) track("phone_click", where);
+      else if (href.startsWith("mailto:")) track("email_click", where);
+      else if (href.includes("google.com/maps")) track("directions_click", where);
     };
     const onSubmit = (e: SubmitEvent) => {
-      if ((e.target as HTMLFormElement | null)?.dataset.track === "enquiry") window.gtag?.("event", "generate_lead", { form: "enquiry", page_path: location.pathname });
+      if ((e.target as HTMLFormElement | null)?.dataset.track === "enquiry") track("generate_lead", { form: "enquiry", page_path: location.pathname });
     };
     document.addEventListener("click", onClick, { capture: true });
     document.addEventListener("submit", onSubmit, { capture: true });
@@ -61,9 +66,9 @@ export function Analytics() {
       document.removeEventListener("click", onClick, { capture: true });
       document.removeEventListener("submit", onSubmit, { capture: true });
     };
-  }, [choice]);
+  }, [choice, isPrivate]);
 
-  if (!GA_ID) return null;
+  if (isPrivate) return null;
 
   const decide = (c: Choice) => {
     localStorage.setItem(KEY, c);
@@ -75,12 +80,12 @@ export function Analytics() {
     <>
       {choice === "granted" && (
         <>
-          <Script id="ga-consent" strategy="afterInteractive">
+          <Script id="gtm" strategy="afterInteractive">
             {`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}window.gtag=gtag;
 gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'granted'});
-gtag('js',new Date());gtag('config','${GA_ID}');`}
+dataLayer.push({'gtm.start':new Date().getTime(),event:'gtm.js'});`}
           </Script>
-          <Script src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`} strategy="afterInteractive" />
+          <Script src={`https://www.googletagmanager.com/gtm.js?id=${GTM_ID}`} strategy="afterInteractive" />
         </>
       )}
 
@@ -110,9 +115,8 @@ gtag('js',new Date());gtag('config','${GA_ID}');`}
   );
 }
 
-/** Footer link that reopens the cookie choice. Renders nothing when analytics is off. */
+/** Footer link that reopens the cookie choice. */
 export function CookieSettingsButton() {
-  if (!GA_ID) return null;
   return (
     <button type="button" onClick={() => window.dispatchEvent(new Event(OPEN_CONSENT_EVENT))} className="hover:text-paper">
       Cookie settings
