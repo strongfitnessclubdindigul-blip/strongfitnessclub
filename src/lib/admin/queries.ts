@@ -3,7 +3,30 @@ import { and, desc, eq, gte, ilike, lt, or, sql } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import { addDays, isoDate, istStart, statusFor, type MemberStatus } from "./util";
 
-const { members, memberships, payments, users, loginLogs } = schema;
+const { members, memberships, payments, users, loginLogs, attendance } = schema;
+
+/** Active members who have checked in before, but not in the last `days` days. */
+export async function awayMembers(days: number) {
+  const db = await getDb();
+  const today = isoDate();
+  const last = db
+    .select({ memberId: attendance.memberId, day: sql<string>`max(${attendance.day})::text`.as("last_day") })
+    .from(attendance)
+    .groupBy(attendance.memberId)
+    .as("last_visit");
+  return db
+    .select({ id: members.id, name: members.name, phone: members.phone, lastDay: last.day })
+    .from(members)
+    .innerJoin(last, eq(last.memberId, members.id))
+    .where(
+      and(
+        sql`${last.day} <= ${addDays(today, -days)}`,
+        sql`exists (select 1 from memberships ms where ms.member_id = ${members.id} and ms.kind = 'membership' and ms.start_date <= ${today} and ms.end_date >= ${today})`,
+      ),
+    )
+    .orderBy(last.day)
+    .limit(100);
+}
 
 /** Latest membership end date per member (gym plans only, not PT). */
 async function latestEnd() {
@@ -72,7 +95,7 @@ export async function dashboardData() {
   const sameDayLastMonth = istStart(addDays(lastMonthStartIso, Number(today.slice(8, 10)) - 1 + 1));
   const notVoid = eq(payments.voided, false);
 
-  const [todayByMode, [month], [lastMonthToDate], latestRows, newThisMonth, recent, staff, todaysLogins, monthly] = await Promise.all([
+  const [todayByMode, [month], [lastMonthToDate], latestRows, newThisMonth, recent, staff, todaysLogins, monthly, teamIn, [visits]] = await Promise.all([
     db
       .select({ mode: payments.mode, total: sumPaid, n: sql<number>`count(*)::int` })
       .from(payments)
@@ -109,6 +132,8 @@ export async function dashboardData() {
       .where(and(notVoid, gte(payments.paidAt, istStart(addDays(monthStartIso, -160)))))
       .groupBy(sql`1`)
       .orderBy(sql`1`),
+    db.select({ userId: attendance.userId, inAt: attendance.inAt, outAt: attendance.outAt }).from(attendance).where(and(eq(attendance.day, today), sql`${attendance.userId} is not null`)),
+    db.select({ n: sql<number>`count(*)::int` }).from(attendance).where(and(eq(attendance.day, today), sql`${attendance.memberId} is not null`)),
   ]);
 
   const withStatus = latestRows.map((r) => ({ ...r, status: statusFor(r.endDate, today) }));
@@ -138,7 +163,8 @@ export async function dashboardData() {
     genderSplit: split("gender"),
     batchSplit: split("batch"),
     recent,
-    staff: staff.map((s) => ({ ...s, firstLoginToday: firstLogin.get(s.id) ?? null })),
+    staff: staff.map((s) => ({ ...s, firstLoginToday: firstLogin.get(s.id) ?? null, arrived: teamIn.find((t) => t.userId === s.id) ?? null })),
+    visitsToday: visits.n,
     monthly,
   };
 }

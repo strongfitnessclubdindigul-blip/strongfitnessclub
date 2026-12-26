@@ -92,6 +92,7 @@ export const memberships = pgTable("memberships", {
   trainerId: integer("trainer_id"), // personal training: the assigned trainer
   stoppedAt: timestamp("stopped_at", { withTimezone: true }), // ended early (PT stopped)
   stopReason: text("stop_reason"),
+  extendedDays: integer("extended_days").notNull().default(0), // PT: days added because the trainer was absent
   createdBy: integer("created_by"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -128,6 +129,10 @@ export const measurements = pgTable("measurements", {
   arms: real("arms"),
   thighs: real("thighs"),
   calves: real("calves"),
+  bp: text("bp"), // e.g. "120/80"
+  bloodSugar: real("blood_sugar"), // mg/dL
+  hemoglobin: real("hemoglobin"), // g/dL
+  fattyLiver: text("fatty_liver"), // No / Grade 1 / 2 / 3
   notes: text("notes"),
   byUser: integer("by_user"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -143,11 +148,14 @@ export const messages = pgTable("messages", {
   body: text("body").notNull(),
   status: text("status").$type<"pending" | "sent" | "failed" | "skipped">().notNull().default("pending"),
   error: text("error"),
+  params: jsonb("params").$type<string[]>(), // values for the approved WhatsApp template
+  offerId: integer("offer_id"),
+  waMessageId: text("wa_message_id"), // Meta's id, used for delivery failures
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   sentAt: timestamp("sent_at", { withTimezone: true }),
 });
 
-/** Messages that arrive on the gym WhatsApp number (via the Cloud API webhook). */
+/** WhatsApp conversations: messages received by the webhook ("in") and replies from the bot or staff ("out"). */
 export const waInbound = pgTable("wa_inbound", {
   id: serial("id").primaryKey(),
   waId: text("wa_id").notNull(), // sender number, e.g. 9198xxxxxxxx
@@ -156,7 +164,75 @@ export const waInbound = pgTable("wa_inbound", {
   type: text("type").notNull(),
   messageId: text("message_id").unique(),
   memberId: integer("member_id"),
+  direction: text("direction").$type<"in" | "out">().notNull().default("in"),
+  byUser: integer("by_user"), // staff member who replied; empty = bot
   at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** One row per person per day (unique indexes in migrate.ts). Either memberId or userId is set. */
+export const attendance = pgTable("attendance", {
+  id: serial("id").primaryKey(),
+  memberId: integer("member_id"),
+  userId: integer("user_id"),
+  day: date("day").notNull(), // India date
+  inAt: timestamp("in_at", { withTimezone: true }).notNull().defaultNow(),
+  outAt: timestamp("out_at", { withTimezone: true }),
+  method: text("method").$type<AttendanceMethod>().notNull(),
+  byUser: integer("by_user"),
+});
+
+/** Personal training sheet: one row per training day. */
+export const ptSessions = pgTable("pt_sessions", {
+  id: serial("id").primaryKey(),
+  membershipId: integer("membership_id").notNull(),
+  memberId: integer("member_id").notNull(),
+  trainerId: integer("trainer_id"),
+  day: date("day").notNull(),
+  trainerPresent: boolean("trainer_present").notNull(),
+  memberPresent: boolean("member_present").notNull(),
+  startTime: text("start_time"), // "06:30"
+  endTime: text("end_time"),
+  workout: text("workout"),
+  nextWorkout: text("next_workout"),
+  notes: text("notes"),
+  byUser: integer("by_user"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const enquiries = pgTable("enquiries", {
+  id: serial("id").primaryKey(),
+  name: text("name"),
+  phone: text("phone").notNull(), // 10 digits, or the full WhatsApp number for foreign numbers
+  source: text("source").$type<EnquirySource>().notNull(),
+  interest: text("interest"),
+  status: text("status").$type<EnquiryStatus>().notNull().default("new"),
+  wantsCall: boolean("wants_call").notNull().default(false),
+  notes: text("notes"),
+  followUpOn: date("follow_up_on"),
+  memberId: integer("member_id"),
+  createdBy: integer("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const offers = pgTable("offers", {
+  id: serial("id").primaryKey(),
+  title: text("title").notNull(),
+  code: text("code"),
+  body: text("body").notNull(),
+  validTill: date("valid_till"),
+  audience: text("audience").$type<OfferAudience>().notNull(),
+  createdBy: integer("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const dietPlans = pgTable("diet_plans", {
+  id: serial("id").primaryKey(),
+  memberId: integer("member_id").notNull(),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  byUser: integer("by_user"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const auditLog = pgTable("audit_log", {
@@ -175,5 +251,9 @@ export const counters = pgTable("counters", {
 });
 
 export type Role = "owner" | "staff" | "trainer";
+export type AttendanceMethod = "scan" | "self" | "manual";
+export type EnquirySource = "whatsapp" | "walk-in" | "phone" | "instagram" | "website" | "other";
+export type EnquiryStatus = "new" | "contacted" | "visited" | "joined" | "closed";
+export type OfferAudience = "all" | "active" | "expiring" | "expired";
 export type PayMode = "cash" | "upi" | "card" | "bank";
 export type DocType = "receipt" | "tax_invoice" | "bill_of_supply";

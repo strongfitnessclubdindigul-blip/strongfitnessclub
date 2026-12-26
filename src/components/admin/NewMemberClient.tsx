@@ -7,6 +7,7 @@ import { PhotoInput, type PlanOption, type TrainerOption } from "./FormParts";
 import { createMember } from "@/app/admin/_actions/members";
 
 type Props = {
+  initial?: { name?: string; phone?: string };
   plans: PlanOption[];
   trainers: TrainerOption[];
   today: string;
@@ -24,7 +25,7 @@ export function NewMemberClient(p: Props) {
   const [front, setFront] = useState("");
   const [back, setBack] = useState("");
   const [paper, setPaper] = useState<{ front: string; back: string } | null>(null);
-  const [filled, setFilled] = useState<{ defaults: MemberDefaults; start?: string; measure?: { weight?: number; height?: number }; hint?: string; key: number }>({ defaults: {}, key: 0 });
+  const [filled, setFilled] = useState<{ defaults: MemberDefaults; start?: string; measure?: { weight?: number; height?: number }; hint?: string; key: number }>({ defaults: p.initial ?? {}, key: 0 });
   const [state, setState] = useState<ScanState>(undefined);
   const [pending, startTransition] = useTransition();
 

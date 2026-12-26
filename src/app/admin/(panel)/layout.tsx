@@ -19,20 +19,31 @@ async function Shell({ children }: { children: React.ReactNode }) {
   const r = user.role;
   const nav: NavItem[] = [
     { href: "/admin", label: "Dashboard", icon: "target" },
+    ...(can.runFrontDesk(r) ? [{ href: "/admin/attendance", label: "Attendance", icon: "check" }] : []),
     { href: "/admin/members", label: "Members", icon: "users" },
     ...(can.editMembers(r) ? [{ href: "/admin/members/new", label: "New member", icon: "plus" }] : []),
+    { href: "/admin/pt", label: r === "trainer" ? "My clients" : "Personal training", icon: "muscle" },
     ...(can.takePayments(r) ? [{ href: "/admin/payments", label: "Payments", icon: "clipboard" }] : []),
-    ...(can.seeMessages(r) ? [{ href: "/admin/messages", label: "Messages", icon: "mail" }] : []),
+    ...(can.runFrontDesk(r)
+      ? [
+          { group: "Customers", href: "/admin/enquiries", label: "Enquiries", icon: "phone" },
+          { href: "/admin/inbox", label: "WhatsApp inbox", icon: "whatsapp" },
+          { href: "/admin/messages", label: "Messages to send", icon: "mail" },
+        ]
+      : []),
     ...(can.manageStaff(r)
       ? [
+          { href: "/admin/offers", label: "Offers", icon: "flame" },
+          { group: "Manage", href: "/admin/reports", label: "Reports", icon: "scale" },
           { href: "/admin/staff", label: "Staff & trainers", icon: "shield" },
           { href: "/admin/plans", label: "Plans & prices", icon: "trophy" },
           { href: "/admin/settings", label: "Settings", icon: "bolt" },
-          { href: "/admin/settings/whatsapp", label: "WhatsApp", icon: "whatsapp" },
+          { href: "/admin/settings/whatsapp", label: "WhatsApp setup", icon: "whatsapp" },
+          { href: "/admin/settings/chatbot", label: "Chatbot", icon: "whatsapp" },
           { href: "/admin/activity", label: "Activity log", icon: "clock" },
         ]
       : []),
-    { href: "/admin/account", label: "My account", icon: "users" },
+    { group: "You", href: "/admin/account", label: "My account", icon: "users" },
   ];
   return (
     <AdminShell user={{ name: user.name, role: user.role }} nav={nav}>

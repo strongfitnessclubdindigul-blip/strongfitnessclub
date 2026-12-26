@@ -8,7 +8,8 @@ import { images } from "@/data/gym";
 import { logout } from "@/app/admin/_actions/auth";
 import { Icon } from "../Icon";
 
-export type NavItem = { href: string; label: string; icon: string };
+/** `group` starts a new titled section of the menu. */
+export type NavItem = { href: string; label: string; icon: string; group?: string };
 
 const roleLabel = { owner: "Owner", staff: "Staff", trainer: "Trainer" } as const;
 
@@ -27,6 +28,7 @@ export function AdminShell({ user, nav, children }: { user: { name: string; role
     <ul className="space-y-0.5">
       {nav.map((n) => (
         <li key={n.href}>
+          {n.group && <p className="px-3 pt-4 pb-1 text-xs text-subtle">{n.group}</p>}
           <Link
             href={n.href}
             onClick={() => setOpen(false)}

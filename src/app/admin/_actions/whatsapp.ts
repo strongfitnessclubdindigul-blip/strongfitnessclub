@@ -33,6 +33,7 @@ export async function saveWhatsapp(_: WaState, f: FormData): Promise<WaState> {
       receipt: str(f, "t_receipt"),
       reminder: str(f, "t_reminder"),
       report: str(f, "t_report"),
+      offer: str(f, "t_offer"),
       language: str(f, "t_language") || "en",
     },
   };

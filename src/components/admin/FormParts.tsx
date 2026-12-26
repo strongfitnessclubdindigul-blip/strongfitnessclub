@@ -292,6 +292,8 @@ const mFields = [
   { k: "arms", l: "Arms (cm)" },
   { k: "thighs", l: "Thighs (cm)" },
   { k: "calves", l: "Calves (cm)" },
+  { k: "bloodSugar", l: "Blood sugar (mg/dL)" },
+  { k: "hemoglobin", l: "Haemoglobin (g/dL)" },
 ];
 
 export function MeasurementFields({ defaults }: { defaults?: { weight?: number; height?: number } }) {
@@ -302,6 +304,18 @@ export function MeasurementFields({ defaults }: { defaults?: { weight?: number; 
           <input name={`m_${f.k}`} type="number" step="0.1" min={0} inputMode="decimal" defaultValue={defaults?.[f.k as "weight" | "height"]} className={inputCls} />
         </Field>
       ))}
+      <Field label="Blood pressure">
+        <input name="m_bp" placeholder="120/80" inputMode="text" maxLength={7} className={inputCls} />
+      </Field>
+      <Field label="Fatty liver">
+        <select name="m_fattyLiver" className={inputCls}>
+          <option value="">Not checked</option>
+          <option>No</option>
+          <option>Grade 1</option>
+          <option>Grade 2</option>
+          <option>Grade 3</option>
+        </select>
+      </Field>
     </div>
   );
 }

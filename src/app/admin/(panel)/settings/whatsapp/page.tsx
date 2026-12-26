@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { desc } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { requireRole } from "@/lib/auth";
 import { getDb, schema } from "@/lib/db";
 import { baseUrl } from "@/lib/admin/notify";
-import { getWa, saveWa } from "@/lib/admin/whatsapp";
+import { getWa, saveWa, templateGuide } from "@/lib/admin/whatsapp";
 import { fmtDateTime } from "@/lib/admin/util";
 import { newVerifyToken, saveWhatsapp, testWhatsapp } from "../../../_actions/whatsapp";
 import { PageTitle } from "@/components/admin/PageTitle";
@@ -54,7 +54,7 @@ const steps = [
   },
   {
     t: "Message templates",
-    d: "WhatsApp Manager → Message templates: create Utility templates for welcome, receipt, renewal reminder and progress report. After Meta approves them, type their names below. Until then messages go out only to members who messaged the gym in the last 24 hours, and the rest wait for one-tap sending.",
+    d: "WhatsApp Manager → Message templates: create the templates with the exact text shown under “Template texts” on this page. After Meta approves them, type their names in the boxes. Until then messages go out only to members who messaged the gym in the last 24 hours, and the rest wait for one-tap sending.",
   },
   {
     t: "Payment method",
@@ -70,7 +70,7 @@ async function Whatsapp() {
     wa = await getWa();
   }
   const db = await getDb();
-  const inbox = await db.select().from(schema.waInbound).orderBy(desc(schema.waInbound.at)).limit(10);
+  const inbox = await db.select().from(schema.waInbound).where(eq(schema.waInbound.direction, "in")).orderBy(desc(schema.waInbound.at)).limit(10);
   const site = await baseUrl();
   const callback = `${site}/api/whatsapp/webhook`;
   const local = /localhost|127\.0\.0\.1/.test(site);
@@ -190,6 +190,9 @@ async function Whatsapp() {
                   <Field label="Progress report">
                     <input name="t_report" defaultValue={wa.templates.report} placeholder="sfc_report" className={inputCls} />
                   </Field>
+                  <Field label="Offers (Marketing)">
+                    <input name="t_offer" defaultValue={wa.templates.offer} placeholder="sfc_offer" className={inputCls} />
+                  </Field>
                   <Field label="Template language code">
                     <input name="t_language" defaultValue={wa.templates.language} className={inputCls} />
                   </Field>
@@ -202,9 +205,25 @@ async function Whatsapp() {
               </label>
               <label className="flex min-h-11 items-center gap-3">
                 <input type="checkbox" name="botEnabled" defaultChecked={wa.botEnabled} className="h-5 w-5 accent-[#ffc72c]" />
-                Chatbot auto-replies (menu, timings, plans). Turns on when the bot is added.
+                Chatbot auto-replies (menu, prices, timings)
               </label>
             </ActionForm>
+          </section>
+
+          <section className="rounded-2xl border border-line bg-card p-5">
+            <h2 className="font-semibold">Template texts</h2>
+            <p className="mt-1 text-sm text-subtle">Copy each one into WhatsApp Manager without changing the numbers in brackets.</p>
+            <ul className="mt-3 space-y-4 text-sm">
+              {templateGuide.map((t) => (
+                <li key={t.key}>
+                  <p className="font-medium">
+                    {t.label} <span className="font-normal text-subtle">{t.name}, {t.category}</span>
+                  </p>
+                  <p className="my-2 rounded-lg bg-ink p-3 text-muted">{t.body}</p>
+                  <CopyButton text={t.body} label="Copy" />
+                </li>
+              ))}
+            </ul>
           </section>
 
           <section className="rounded-2xl border border-line bg-card p-5">

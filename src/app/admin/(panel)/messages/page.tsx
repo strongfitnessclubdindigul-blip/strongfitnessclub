@@ -47,7 +47,7 @@ async function Messages({ searchParams }: { searchParams: PageProps<"/admin/mess
         }
       />
       <p className="mb-4 rounded-xl border border-line bg-card p-4 text-sm text-muted">
-        WhatsApp: tap <span className="font-semibold text-paper">Send on WhatsApp</span>, press send in WhatsApp, then come back and tap <span className="font-semibold text-paper">Mark sent</span>. This becomes automatic once the WhatsApp Business API is connected.
+        WhatsApp: tap <span className="font-semibold text-paper">Send on WhatsApp</span>, press send in WhatsApp, then come back and tap <span className="font-semibold text-paper">Mark sent</span>. With WhatsApp connected and templates approved, this happens by itself.
         {!emailConfigured() && " Email: waiting for Brevo keys; tap Retry after they are added."}
       </p>
 

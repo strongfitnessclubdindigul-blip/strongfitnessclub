@@ -1,7 +1,7 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb, schema } from "@/lib/db";
@@ -11,7 +11,9 @@ import { audit, nextNumber } from "@/lib/admin/records";
 import { getSettings } from "@/lib/admin/settings";
 import { createPayment } from "@/lib/admin/billing";
 import { baseUrl, queue, templates } from "@/lib/admin/notify";
+import { localPhone } from "@/lib/admin/bot";
 import { scanPaperForm, type ScannedFields } from "@/lib/admin/scan";
+import { gym } from "@/data/gym";
 import { ageOn, endDateFor, fmtDate, isoDate, rupees, waNumber } from "@/lib/admin/util";
 
 export type ActionState = { error?: string; ok?: string } | undefined;
@@ -32,12 +34,16 @@ const MODES: PayMode[] = ["cash", "upi", "card", "bank"];
 const DATA_URL = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 
 function measurementFrom(f: FormData) {
-  const fields = ["weight", "height", "bodyFat", "chest", "waist", "hips", "arms", "thighs", "calves"] as const;
-  const out: Partial<Record<(typeof fields)[number], number>> = {};
+  const fields = ["weight", "height", "bodyFat", "chest", "waist", "hips", "arms", "thighs", "calves", "bloodSugar", "hemoglobin"] as const;
+  const out: Partial<Record<(typeof fields)[number], number>> & { bp?: string; fattyLiver?: string } = {};
   for (const k of fields) {
     const v = num(f, `m_${k}`);
-    if (v != null && v > 0 && v < 400) out[k] = v;
+    if (v != null && v > 0 && v < (k === "bloodSugar" ? 1000 : 400)) out[k] = v;
   }
+  const bp = str(f, "m_bp").replace(/\s/g, "");
+  if (/^\d{2,3}\/\d{2,3}$/.test(bp)) out.bp = bp;
+  const liver = str(f, "m_fattyLiver");
+  if (["No", "Grade 1", "Grade 2", "Grade 3"].includes(liver)) out.fattyLiver = liver;
   return out;
 }
 
@@ -166,6 +172,11 @@ export async function createMember(_: ActionState, f: FormData): Promise<ActionS
       .returning();
     memberId = m.id;
     await audit(me.id, "create", "member", m.id, { code });
+    // They asked about the gym earlier: close that enquiry as "joined"
+    await db
+      .update(schema.enquiries)
+      .set({ status: "joined", memberId: m.id, wantsCall: false, updatedAt: new Date() })
+      .where(and(eq(schema.enquiries.phone, localPhone(waNumber(phone)!)), ne(schema.enquiries.status, "joined")));
 
     const planRes = await addPlan(m.id, f, me.id);
     const m1 = measurementFrom(f);
@@ -372,9 +383,11 @@ export async function addMeasurement(memberId: number, _: ActionState, f: FormDa
     )[1];
     const label: Record<string, [string, string]> = {
       weight: ["Weight", "kg"], bodyFat: ["Body fat", "%"], waist: ["Waist", "cm"], chest: ["Chest", "cm"], hips: ["Hips", "cm"], arms: ["Arms", "cm"], thighs: ["Thighs", "cm"], calves: ["Calves", "cm"], height: ["Height", "cm"],
+      bloodSugar: ["Blood sugar", "mg/dL"], hemoglobin: ["Haemoglobin", "g/dL"], bp: ["Blood pressure", ""], fattyLiver: ["Fatty liver", ""],
     };
     const lines = Object.entries(m).map(([k, v]) => {
       const before = prev?.[k as keyof typeof prev] as number | null | undefined;
+      if (typeof v === "string") return `${label[k][0]}: ${v}`;
       const diff = before != null ? Math.round((v - before) * 10) / 10 : null;
       return `${label[k][0]}: ${v} ${label[k][1]}${diff ? ` (${diff > 0 ? "+" : ""}${diff})` : ""}`;
     });
@@ -399,6 +412,25 @@ export async function voidPayment(paymentId: number, _: ActionState, f: FormData
   return { ok: `${p.docNo} cancelled.` };
 }
 
+
+/* ───────────────────────────── Diet plan ───────────────────────────── */
+
+export async function saveDietPlan(memberId: number, _: ActionState, f: FormData): Promise<ActionState> {
+  const me = await requireUser();
+  const title = str(f, "title") || "Diet plan";
+  const body = str(f, "body");
+  if (body.length < 10) return { error: "Write the diet plan." };
+  if (body.length > 3000) return { error: "Keep the plan under 3,000 characters." };
+  const db = await getDb();
+  const member = (await db.select().from(schema.members).where(eq(schema.members.id, memberId)).limit(1))[0];
+  if (!member) return { error: "Member not found." };
+  await db.insert(schema.dietPlans).values({ memberId, title: title.slice(0, 80), body, byUser: me.id });
+  await audit(me.id, "create", "diet_plan", memberId, { title });
+  const send = f.get("send") === "on" && member.consentWhatsapp;
+  if (send) await queue({ memberId, channel: "whatsapp", to: member.phone, template: "diet", subject: title, body: `Hi ${member.name}, your diet plan from ${gym.name}:\n\n*${title}*\n${body}` });
+  revalidatePath(`/admin/members/${memberId}`);
+  return { ok: send ? "Diet plan saved and added to WhatsApp messages." : "Diet plan saved." };
+}
 
 /* ───────────────────────────── Paper register → digital ───────────────────────────── */
 

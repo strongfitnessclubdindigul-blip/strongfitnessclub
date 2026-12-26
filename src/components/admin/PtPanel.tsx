@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ActionForm } from "./ActionForm";
 import { PlanPaymentFields, type PlanOption, type TrainerOption } from "./FormParts";
 import { Field } from "./ui";
@@ -28,6 +29,7 @@ export function PtPanel({
   today,
   canManage,
   isOwner,
+  sheetFor,
 }: {
   memberId: number;
   rows: PtRow[];
@@ -37,6 +39,8 @@ export function PtPanel({
   today: string;
   canManage: boolean;
   isOwner: boolean;
+  /** Trainers open only their own clients' sheets. */
+  sheetFor: number | "all";
 }) {
   const statusOf = (r: PtRow) =>
     r.stoppedAt ? { t: "Stopped", c: "bg-red-500/15 text-red-300" } : r.startDate > today ? { t: "Starts soon", c: "bg-white/10 text-muted" } : r.endDate >= today ? { t: "Active", c: "bg-emerald-500/15 text-emerald-300" } : { t: "Ended", c: "bg-white/10 text-muted" };
@@ -64,6 +68,11 @@ export function PtPanel({
                   </span>
                   <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${s.c}`}>{s.t}</span>
                 </div>
+                {(sheetFor === "all" || sheetFor === r.trainerId) && (
+                  <Link href={`/admin/pt/${r.id}`} className="link mt-1 inline-flex min-h-10 items-center text-sm">
+                    Open training sheet
+                  </Link>
+                )}
                 {canManage && open && (
                   <details className="mt-2">
                     <summary className="cursor-pointer text-sm text-subtle hover:text-paper">Change trainer or stop</summary>

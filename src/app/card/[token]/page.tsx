@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, gte, sql } from "drizzle-orm";
 import QRCode from "qrcode";
 import { connection } from "next/server";
 import { getDb, schema } from "@/lib/db";
-import { fmtDate, isoDate, statusFor, statusLabel } from "@/lib/admin/util";
+import { getSettings } from "@/lib/admin/settings";
+import { fmtDate, fmtTime, isoDate, rupees, statusFor, statusLabel } from "@/lib/admin/util";
 import { gym, images } from "@/data/gym";
 import { PrintButton } from "@/components/admin/PrintButton";
 
@@ -33,10 +34,28 @@ async function Card({ params }: { params: PageProps<"/card/[token]">["params"] }
   const db = await getDb();
   const m = (await db.select().from(schema.members).where(eq(schema.members.cardToken, token)).limit(1))[0];
   if (!m) notFound();
-  const latest = (
-    await db.select().from(schema.memberships).where(eq(schema.memberships.memberId, m.id)).orderBy(desc(schema.memberships.endDate)).limit(5)
-  ).find((x) => x.kind === "membership");
-  const status = statusFor(latest?.endDate, isoDate());
+  const today = isoDate();
+  const [mships, visits, pays, s] = await Promise.all([
+    db.select().from(schema.memberships).where(eq(schema.memberships.memberId, m.id)).orderBy(desc(schema.memberships.endDate)),
+    db.select({ day: schema.attendance.day, inAt: schema.attendance.inAt }).from(schema.attendance).where(and(eq(schema.attendance.memberId, m.id), gte(schema.attendance.day, `${today.slice(0, 8)}01`))).orderBy(desc(schema.attendance.day)),
+    db.select().from(schema.payments).where(and(eq(schema.payments.memberId, m.id), eq(schema.payments.voided, false))).orderBy(desc(schema.payments.paidAt)).limit(6),
+    getSettings(),
+  ]);
+  const latest = mships.find((x) => x.kind === "membership");
+  const pt = mships.find((x) => x.kind === "pt" && !x.stoppedAt && x.startDate <= today && x.endDate >= today);
+  const ptInfo = pt
+    ? (
+        await db
+          .select({
+            trainer: schema.users.name,
+            next: sql<string | null>`(select s.next_workout from pt_sessions s where s.membership_id = ${schema.memberships.id} and s.next_workout is not null order by s.day desc limit 1)`,
+          })
+          .from(schema.memberships)
+          .leftJoin(schema.users, eq(schema.users.id, schema.memberships.trainerId))
+          .where(eq(schema.memberships.id, pt.id))
+      )[0]
+    : null;
+  const status = statusFor(latest?.endDate, today);
   const ok = status === "active" || status === "expiring";
   const qr = await QRCode.toString(`SFC:${m.code}:${m.cardToken}`, { type: "svg", margin: 1, color: { dark: "#0a0a0a", light: "#ffffff" }, errorCorrectionLevel: "M" });
 
@@ -82,6 +101,60 @@ async function Card({ params }: { params: PageProps<"/card/[token]">["params"] }
           <p className="mt-2 text-center text-xs text-[#444]">Show this at the front desk</p>
         </div>
       </article>
+      <div className="mt-4 space-y-3 text-sm print:hidden">
+        {status !== "active" && (s.upiId || s.bankAccount || s.paymentQr) && (
+          <section className="rounded-2xl border border-brand/50 bg-card p-5">
+            <h2 className="font-semibold">Renew your plan</h2>
+            <p className="mt-1 text-muted">Pay here, then send us the screenshot on WhatsApp ({gym.phone}).</p>
+            {s.upiId && (
+              <p className="mt-3">
+                UPI: <span className="font-semibold select-all">{s.upiId}</span>
+                <a href={`upi://pay?pa=${encodeURIComponent(s.upiId)}&pn=${encodeURIComponent(s.upiName || gym.name)}&cu=INR&tn=${encodeURIComponent(`${m.code} renewal`)}`} className="btn btn-primary mt-2 w-full sm:hidden">
+                  Open UPI app
+                </a>
+              </p>
+            )}
+            {s.paymentQr && (
+              // eslint-disable-next-line @next/next/no-img-element -- stored data URL
+              <img src={s.paymentQr} alt="Payment QR code" className="mt-3 w-full max-w-56 rounded-xl bg-white p-2" />
+            )}
+            {s.bankAccount && (
+              <p className="mt-3 text-muted">
+                {s.bankName} account <span className="text-paper select-all">{s.bankAccount}</span>, IFSC <span className="text-paper select-all">{s.bankIfsc}</span>
+              </p>
+            )}
+          </section>
+        )}
+        {pt && (
+          <section className="rounded-2xl border border-line bg-card p-5">
+            <h2 className="font-semibold">Personal training</h2>
+            <p className="mt-1 text-muted">
+              {ptInfo?.trainer ? `With ${ptInfo.trainer}, till ` : "Till "}
+              {fmtDate(pt.endDate)}
+            </p>
+            {ptInfo?.next && <p className="mt-1">Next workout: {ptInfo.next}</p>}
+          </section>
+        )}
+        <section className="rounded-2xl border border-line bg-card p-5">
+          <h2 className="font-semibold">Visits this month</h2>
+          <p className="mt-1 text-muted">{visits.length ? `${visits.length} day${visits.length === 1 ? "" : "s"}. Last on ${fmtDate(visits[0].day)} at ${fmtTime(visits[0].inAt)}.` : "No visits yet this month."}</p>
+        </section>
+        {pays.length > 0 && (
+          <section className="rounded-2xl border border-line bg-card p-5">
+            <h2 className="font-semibold">Receipts</h2>
+            <ul className="mt-1 divide-y divide-line">
+              {pays.map((p) => (
+                <li key={p.id}>
+                  <a href={`/receipt/${m.cardToken}/${p.id}`} className="flex min-h-11 items-center justify-between gap-3 hover:text-brand">
+                    <span>{fmtDate(p.paidAt)}</span>
+                    <span className="tabular-nums">{rupees(p.amount)}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
       <div className="mt-4 flex justify-center gap-2 print:hidden">
         <PrintButton label="Print / save as PDF" />
       </div>

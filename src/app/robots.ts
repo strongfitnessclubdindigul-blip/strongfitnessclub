@@ -10,7 +10,7 @@ import { siteUrl } from "@/lib/seo";
  *   ClaudeBot and Google-Extended; the search-time bots can stay allowed.
  * - Private areas (admin panel, API, member cards and receipts) are blocked for everyone.
  */
-const privatePaths = ["/admin", "/api", "/card/", "/receipt/"];
+const privatePaths = ["/admin", "/api", "/card/", "/receipt/", "/checkin"];
 const aiBots = [
   "GPTBot", // OpenAI training
   "OAI-SearchBot", // ChatGPT search

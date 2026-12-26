@@ -92,7 +92,7 @@ async function Plans() {
           <ActionForm action={savePlan.bind(null, null)} submitLabel="Add plan">
             <PlanFields />
           </ActionForm>
-          <p className="mt-4 text-xs text-subtle">The public website prices are set in the website content and will be linked to these plans in a later phase.</p>
+          <p className="mt-4 text-xs text-subtle">These prices are used in the admin and by the WhatsApp chatbot. The public website has its own price list, so change both.</p>
         </section>
       </div>
     </>

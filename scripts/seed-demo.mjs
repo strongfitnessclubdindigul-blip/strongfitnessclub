@@ -13,6 +13,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { randomBytes, scryptSync } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { addExtras, clearExtras } from "./seed-demo-extras.mjs";
 
 if (process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.VERCEL) {
   console.error("DATABASE_URL is set: refusing to add demo data to a live database.");
@@ -26,6 +27,7 @@ const one = async (sql, params) => (await q(sql, params)).rows[0];
 
 /* ───────────── clear ───────────── */
 async function clear() {
+  await clearExtras(q);
   const ids = (await q(`SELECT id FROM members WHERE notes = '[demo]'`)).rows.map((r) => r.id);
   if (ids.length) {
     for (const t of ["payments", "memberships", "measurements", "messages"]) await q(`DELETE FROM ${t} WHERE member_id = ANY($1)`, [ids]);
@@ -60,7 +62,9 @@ if (!owner) {
 }
 const existing = await one(`SELECT count(*)::int AS n FROM members WHERE notes = '[demo]'`);
 if (existing.n > 0) {
-  console.log("Demo data is already loaded. Run with --clear first to reload it.");
+  console.log("Demo members are already loaded. Run with --clear first to reload them.");
+  await addExtras(q); // fills in attendance, PT sheets and enquiries if they are missing
+  await db.close();
   process.exit(0);
 }
 
@@ -310,5 +314,6 @@ for (const [i, p] of people.entries()) {
 const logins = `Demo logins (local only, password for all: ${DEMO_PASSWORD})\n${team.map((t) => `${t.role.padEnd(8)} ${t.email}`).join("\n")}\n`;
 writeFileSync("./.data/demo-logins.txt", logins);
 console.log(`Added ${team.length} staff/trainers, ${membersAdded} members, ${paymentsAdded} payments, with measurements, messages and sign-ins.`);
+await addExtras(q);
 console.log("Demo staff logins are listed in .data/demo-logins.txt");
 await db.close();

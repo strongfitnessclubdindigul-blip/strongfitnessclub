@@ -6,14 +6,14 @@ const GTM_ID = process.env.NEXT_PUBLIC_GTM_ID || "GTM-N23G3ZLJ";
  * - Consent Mode v2: every kind of storage starts as "denied", so Google sets no cookies
  *   until the visitor taps "Allow" (components/Analytics.tsx sends the update). A choice
  *   saved from an earlier visit is applied before Tag Manager starts.
- * - Stops on /admin, /card and /receipt: those pages and their addresses hold member data.
+ * - Stops on /admin, /card, /receipt and /checkin: those pages and their addresses hold member data.
  * - The container (about 185 KB) downloads once the page has finished loading and is idle, or
  *   on the first scroll, tap or key press, so it never delays what the visitor sees. Events
  *   pushed before that wait in dataLayer and are sent when it arrives.
  * - Google Analytics 4 is a tag inside the container; do not add it here as well.
  */
 const loader = `(function(w,d,l,i){
-if(/^\\/(admin|card|receipt)(\\/|$)/.test(location.pathname))return;
+if(/^\\/(admin|card|receipt|checkin)(\\/|$)/.test(location.pathname))return;
 w[l]=w[l]||[];w.gtag=function(){w[l].push(arguments)};
 var v;try{v=localStorage.getItem('sfc-consent')}catch(e){}
 d.documentElement.dataset.consent=v||'ask';var c=v==='granted'?v:'denied';

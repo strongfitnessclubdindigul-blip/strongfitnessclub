@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, gte } from "drizzle-orm";
 import { can, requireUser } from "@/lib/auth";
 import { getDb, schema } from "@/lib/db";
 import { baseUrl, waLink } from "@/lib/admin/notify";
 import { docTitle } from "@/lib/admin/billing";
-import { addDays, ageOn, fmtDate, fmtDateTime, isoDate, payModeLabel, rupees, statusClass, statusFor, statusLabel } from "@/lib/admin/util";
-import { addMeasurement, recordPayment, renewMembership, voidPayment } from "../../../_actions/members";
+import { addDays, ageOn, fmtDate, fmtDateTime, fmtTime, isoDate, payModeLabel, rupees, statusClass, statusFor, statusLabel } from "@/lib/admin/util";
+import { addMeasurement, recordPayment, renewMembership, saveDietPlan, voidPayment } from "../../../_actions/members";
 import { PageTitle } from "@/components/admin/PageTitle";
 import { ActionForm } from "@/components/admin/ActionForm";
 import { MeasurementFields, PlanPaymentFields } from "@/components/admin/FormParts";
@@ -62,13 +62,15 @@ async function Member({ params, searchParams }: { params: PageProps<"/admin/memb
   const m = (await db.select().from(schema.members).where(eq(schema.members.id, memberId)).limit(1))[0];
   if (!m) notFound();
 
-  const [plans, mships, pays, meas, msgs, trainerRows] = await Promise.all([
+  const [plans, mships, pays, meas, msgs, trainerRows, visits, diets] = await Promise.all([
     db.select().from(schema.plans).where(eq(schema.plans.active, true)).orderBy(asc(schema.plans.sort)),
     db.select().from(schema.memberships).where(eq(schema.memberships.memberId, memberId)).orderBy(desc(schema.memberships.endDate)),
     db.select().from(schema.payments).where(eq(schema.payments.memberId, memberId)).orderBy(desc(schema.payments.paidAt)),
     db.select().from(schema.measurements).where(eq(schema.measurements.memberId, memberId)).orderBy(desc(schema.measurements.takenOn), desc(schema.measurements.id)),
     db.select().from(schema.messages).where(eq(schema.messages.memberId, memberId)).orderBy(desc(schema.messages.createdAt)).limit(20),
     db.select({ id: schema.users.id, name: schema.users.name, active: schema.users.active }).from(schema.users).where(eq(schema.users.role, "trainer")).orderBy(asc(schema.users.name)),
+    db.select().from(schema.attendance).where(and(eq(schema.attendance.memberId, memberId), gte(schema.attendance.day, addDays(isoDate(), -29)))).orderBy(desc(schema.attendance.day)),
+    db.select({ d: schema.dietPlans, by: schema.users.name }).from(schema.dietPlans).leftJoin(schema.users, eq(schema.users.id, schema.dietPlans.byUser)).where(eq(schema.dietPlans.memberId, memberId)).orderBy(desc(schema.dietPlans.id)).limit(5),
   ]);
   const allTrainers = new Map(trainerRows.map((t) => [t.id, t.name]));
   const activeTrainers = trainerRows.filter((t) => t.active).map((t) => ({ id: t.id, name: t.name }));
@@ -240,10 +242,10 @@ async function Member({ params, searchParams }: { params: PageProps<"/admin/memb
               <p className="text-sm text-subtle">No measurements yet.</p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[560px] text-sm">
+                <table className="w-full min-w-[760px] text-sm">
                   <thead className="text-left text-subtle">
                     <tr>
-                      {["Date", "Weight", "BMI", "Fat %", "Chest", "Waist", "Hips", "Arms", "Thighs"].map((h) => (
+                      {["Date", "Weight", "BMI", "Fat %", "Chest", "Waist", "Hips", "Arms", "Thighs", "BP", "Sugar", "Hb", "Fatty liver"].map((h) => (
                         <th key={h} className="py-2 pr-3 font-medium">
                           {h}
                         </th>
@@ -264,6 +266,10 @@ async function Member({ params, searchParams }: { params: PageProps<"/admin/memb
                           <td className="py-2 pr-3">{x.hips ?? "–"}</td>
                           <td className="py-2 pr-3">{x.arms ?? "–"}</td>
                           <td className="py-2 pr-3">{x.thighs ?? "–"}</td>
+                          <td className="py-2 pr-3">{x.bp ?? "–"}</td>
+                          <td className="py-2 pr-3">{x.bloodSugar ?? "–"}</td>
+                          <td className="py-2 pr-3">{x.hemoglobin ?? "–"}</td>
+                          <td className="py-2 pr-3 whitespace-nowrap">{x.fattyLiver ?? "–"}</td>
                         </tr>
                       );
                     })}
@@ -271,6 +277,61 @@ async function Member({ params, searchParams }: { params: PageProps<"/admin/memb
                 </table>
               </div>
             )}
+          </Box>
+
+          <Box title="Visits in the last 30 days">
+            {visits.length === 0 ? (
+              <p className="text-sm text-subtle">No check-ins yet.</p>
+            ) : (
+              <>
+                <p className="text-sm text-muted">
+                  Came on {visits.length} day{visits.length === 1 ? "" : "s"}. Last visit {fmtDate(visits[0].day)}, {fmtTime(visits[0].inAt)}.
+                </p>
+                <ul aria-label="Last 30 days" className="mt-3 grid grid-cols-10 gap-1.5 sm:grid-cols-[repeat(15,minmax(0,1fr))]">
+                  {Array.from({ length: 30 }, (_, i) => addDays(today, i - 29)).map((d) => {
+                    const came = visits.some((v) => v.day === d);
+                    return (
+                      <li key={d} title={`${fmtDate(d)}: ${came ? "came" : "did not come"}`} className={`grid h-8 place-items-center rounded-md text-xs tabular-nums ${came ? "bg-brand font-semibold text-ink" : "bg-white/5 text-subtle"}`}>
+                        {Number(d.slice(8))}
+                        <span className="sr-only">{came ? " came" : " did not come"}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
+          </Box>
+
+          <Box title="Diet plan">
+            {diets.length === 0 ? (
+              <p className="text-sm text-subtle">No diet plan yet.</p>
+            ) : (
+              diets.map(({ d, by }, i) => (
+                <details key={d.id} open={i === 0} className="border-t border-line py-2 first:border-0">
+                  <summary className="cursor-pointer text-sm">
+                    <span className="font-medium">{d.title}</span> <span className="text-subtle">{fmtDate(d.createdAt)}{by ? ` · ${by}` : ""}</span>
+                  </summary>
+                  <p className="mt-2 text-sm break-words whitespace-pre-wrap text-muted">{d.body}</p>
+                </details>
+              ))
+            )}
+            <details className="mt-3 rounded-xl border border-line">
+              <summary className="flex min-h-12 cursor-pointer items-center px-4 font-semibold text-brand">{diets.length ? "Write a new one" : "Write a diet plan"}</summary>
+              <div className="border-t border-line p-4">
+                <ActionForm action={saveDietPlan.bind(null, m.id)} submitLabel="Save diet plan">
+                  <Field label="Title">
+                    <input name="title" maxLength={80} defaultValue="Diet plan" className={inputCls} />
+                  </Field>
+                  <Field label="Plan">
+                    <textarea name="body" rows={8} required maxLength={3000} defaultValue={diets[0]?.d.body} placeholder={"Early morning:\nBreakfast:\nLunch:\nEvening:\nDinner:"} className={inputCls} />
+                  </Field>
+                  <label className="flex min-h-11 items-center gap-3 text-sm">
+                    <input type="checkbox" name="send" defaultChecked={m.consentWhatsapp} className="h-5 w-5 accent-[#ffc72c]" />
+                    Send it to the member on WhatsApp
+                  </label>
+                </ActionForm>
+              </div>
+            </details>
           </Box>
 
           {can.seeMessages(me.role) && (
@@ -317,6 +378,7 @@ async function Member({ params, searchParams }: { params: PageProps<"/admin/memb
             today={today}
             canManage={can.takePayments(me.role)}
             isOwner={me.role === "owner"}
+            sheetFor={me.role === "trainer" ? me.id : "all"}
           />
           {can.takePayments(me.role) && (
             <>

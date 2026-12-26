@@ -1,4 +1,4 @@
-import { and, eq, like } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { getSettings } from "@/lib/admin/settings";
 import { baseUrl, queue } from "@/lib/admin/notify";
@@ -39,7 +39,7 @@ export async function GET(req: Request) {
     for (const ms of latest.values()) {
       if (ms.endDate !== target) continue;
       const key = `reminder:${ms.id}:${d}`;
-      const done = await db.select({ id: schema.messages.id }).from(schema.messages).where(like(schema.messages.template, key)).limit(1);
+      const done = await db.select({ id: schema.messages.id }).from(schema.messages).where(eq(schema.messages.template, key)).limit(1);
       if (done.length) continue;
       const m = (await db.select().from(schema.members).where(eq(schema.members.id, ms.memberId)).limit(1))[0];
       if (!m) continue;
@@ -56,7 +56,8 @@ export async function GET(req: Request) {
       ].join("\n");
       const subject = d >= 0 ? `Your membership ${d === 0 ? "ends today" : `ends in ${d} day${d === 1 ? "" : "s"}`}` : "Your membership has ended";
       if (m.email) await queue({ memberId: m.id, channel: "email", to: m.email, template: key, subject, body });
-      if (m.consentWhatsapp) await queue({ memberId: m.id, channel: "whatsapp", to: m.phone, template: key, subject, body });
+      const params = [m.name, ms.planName, when, pay.length ? pay.join(" or ") : "ask us for the UPI ID", `${site}/card/${m.cardToken}`];
+      if (m.consentWhatsapp) await queue({ memberId: m.id, channel: "whatsapp", to: m.phone, template: key, subject, body, params });
       queued++;
     }
   }

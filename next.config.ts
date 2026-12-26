@@ -29,6 +29,8 @@ const nextConfig: NextConfig = {
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), browsing-topics=()" },
         ],
       },
+      // The front-desk QR scanner needs the camera; nothing else on the site does
+      { source: "/admin/:path*", headers: [{ key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(), browsing-topics=()" }] },
       // Static photos only (never the /exercises/[slug] pages themselves)
       ...["/images/:file", "/images/r/:file", "/exercises/:slug/:file([01][.]webp)"].map((source) => ({
         source,

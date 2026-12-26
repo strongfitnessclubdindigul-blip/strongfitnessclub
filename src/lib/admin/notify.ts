@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { gym } from "@/data/gym";
 import { getDb, schema } from "../db";
 import { waNumber } from "./util";
-import { getWa, sendText, waReady } from "./whatsapp";
+import { getWa, sendTemplate, sendText, waReady, type WaSettings } from "./whatsapp";
 
 /**
  * Outgoing messages (email + WhatsApp).
@@ -12,8 +12,9 @@ import { getWa, sendText, waReady } from "./whatsapp";
  * Every message is first written to the `messages` table (the outbox), then sent:
  * - Email: through Brevo when BREVO_API_KEY and BREVO_SENDER_EMAIL are set (free: 300/day).
  *   Without them the message stays "pending" and can be re-sent from Admin → Messages.
- * - WhatsApp: stays "pending" with a one-tap wa.me link until the WhatsApp Cloud API
- *   is connected (next phase). Nothing is ever lost.
+ * - WhatsApp: through the Cloud API when connected, using the approved template saved for
+ *   that kind of message, or plain text (24-hour rule) when there is none. Otherwise it
+ *   stays "pending" with a one-tap wa.me link. Nothing is ever lost.
  */
 
 type Outgoing = {
@@ -23,6 +24,15 @@ type Outgoing = {
   template: string;
   subject?: string;
   body: string;
+  /** Values for {{1}}, {{2}}… of the approved WhatsApp template (see templateGuide). */
+  params?: string[];
+};
+
+/** Which approved template (Admin → WhatsApp) carries which kind of message. */
+const templateFor = (wa: WaSettings, kind: string) => {
+  const k = kind.split(":")[0];
+  const map: Record<string, string | undefined> = { welcome: wa.templates.welcome, receipt: wa.templates.receipt, reminder: wa.templates.reminder, measurement: wa.templates.report, offer: wa.templates.offer };
+  return map[k]?.trim() || null;
 };
 
 export function emailConfigured() {
@@ -34,6 +44,8 @@ export async function whatsappConfigured() {
 
 /** Public base URL of this site for links inside messages (works locally and on Vercel). */
 export async function baseUrl() {
+  // Live: always the real domain (the daily job is called on a *.vercel.app address)
+  if (process.env.VERCEL_ENV === "production") return gym.url;
   const h = await headers();
   const host = h.get("x-forwarded-host") ?? h.get("host");
   if (!host) return gym.url;
@@ -80,7 +92,9 @@ export async function deliver(id: number) {
         return;
       }
       try {
-        await sendText(wa, to, m.body);
+        const template = m.params?.length ? templateFor(wa, m.template) : null;
+        const waMessageId = template ? await sendTemplate(wa, to, template, m.params!) : await sendText(wa, to, m.body);
+        await db.update(schema.messages).set({ waMessageId }).where(eq(schema.messages.id, id));
       } catch (e) {
         // Stays in the outbox so staff can still send it with one tap
         await db.update(schema.messages).set({ status: "pending", error: String((e as Error).message).slice(0, 300) }).where(eq(schema.messages.id, id));
@@ -110,6 +124,7 @@ export function waLink(phone: string, text: string) {
 
 export const templates = {
   welcome: (p: { name: string; code: string; plan?: string; validTill?: string; cardUrl: string }) => ({
+    params: [p.name, p.code, p.plan ? `${p.plan}${p.validTill ? ` till ${p.validTill}` : ""}` : "No plan yet", p.cardUrl],
     subject: `Welcome to ${gym.name} – your Member ID ${p.code}`,
     body: [
       `Hi ${p.name},`,
@@ -131,6 +146,7 @@ export const templates = {
       .join("\n"),
   }),
   receipt: (p: { name: string; docTitle: string; docNo: string; amount: string; description: string; mode: string; validTill?: string; receiptUrl: string }) => ({
+    params: [p.name, `${p.amount} (${p.mode})`, p.description, p.receiptUrl],
     subject: `${p.docTitle} ${p.docNo} – ${gym.name}`,
     body: [
       `Hi ${p.name},`,
@@ -147,6 +163,7 @@ export const templates = {
       .join("\n"),
   }),
   measurement: (p: { name: string; date: string; lines: string[] }) => ({
+    params: [p.name, p.date, p.lines.join(", ")],
     subject: `Your body check – ${p.date}`,
     body: [`Hi ${p.name}, here is your body check for ${p.date}:`, ``, ...p.lines, ``, `Keep going! – Team ${gym.name}`].join("\n"),
   }),

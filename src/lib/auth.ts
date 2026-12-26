@@ -123,4 +123,5 @@ export const can = {
   editMembers: (r: Role) => r === "owner" || r === "staff",
   addMeasurements: (_r: Role) => true,
   seeMessages: (r: Role) => r === "owner" || r === "staff",
+  runFrontDesk: (r: Role) => r === "owner" || r === "staff", // attendance, enquiries, WhatsApp inbox
 };

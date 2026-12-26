@@ -4,6 +4,7 @@ import { can, requireUser } from "@/lib/auth";
 import { dashboardData } from "@/lib/admin/queries";
 import { fmtDate, fmtTime, payModeLabel, rupees, statusClass, statusLabel, daysBetween } from "@/lib/admin/util";
 import { waLink } from "@/lib/admin/notify";
+import { dueEnquiries } from "@/lib/admin/bot";
 import { PageTitle } from "@/components/admin/PageTitle";
 
 export const metadata = { title: "Dashboard" };
@@ -40,7 +41,8 @@ function Panel({ title, action, children }: { title: string; action?: React.Reac
 
 async function Dashboard() {
   const me = await requireUser();
-  const d = await dashboardData();
+  const desk = can.runFrontDesk(me.role);
+  const [d, enquiries] = await Promise.all([dashboardData(), desk ? dueEnquiries() : []]);
   const owner = can.seeSales(me.role);
   const handlesMoney = can.takePayments(me.role);
   const change = d.lastMonthToDate ? Math.round(((d.monthTotal - d.lastMonthToDate) / d.lastMonthToDate) * 100) : null;
@@ -73,10 +75,28 @@ async function Dashboard() {
         <Stat label="Active members" value={d.activeCount} sub={`${d.totalMembers} on record`} />
         <Stat label="Expiring in 7 days" value={d.expiringSoon.length} sub={`${d.recentlyExpired.length} expired in last 30 days`} />
         <Stat label="New this month" value={d.newThisMonth} />
+        <Stat label="Gym visits today" value={d.visitsToday} />
       </div>
 
       <div className="mt-6 grid gap-4 xl:grid-cols-[1.4fr_1fr]">
         <div className="space-y-4">
+          {enquiries.length > 0 && (
+            <Panel title={`Enquiries to follow up (${enquiries.length})`} action={<Link href="/admin/enquiries" className="link text-sm">See all</Link>}>
+              <ul className="divide-y divide-line">
+                {enquiries.slice(0, 5).map((q) => (
+                  <li key={q.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+                    <span>
+                      <span className="font-medium">{q.name ?? q.phone}</span> <span className="text-subtle">{q.interest ?? q.source}</span>
+                      {q.wantsCall && <span className="ml-2 rounded-md bg-red-500/15 px-2 py-0.5 text-xs font-semibold text-red-300">Asked for a call</span>}
+                    </span>
+                    <a href={`tel:${q.phone}`} className="link inline-flex min-h-10 items-center">
+                      {q.phone}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          )}
           <Panel title="Renewals due" action={<Link href="/admin/members?status=expiring" className="link text-sm">See all</Link>}>
             {d.expiringSoon.length === 0 ? (
               <p className="text-sm text-subtle">No memberships end in the next 7 days.</p>
@@ -153,7 +173,11 @@ async function Dashboard() {
                   <span className="min-w-0">
                     <span className="font-medium">{s.name}</span> <span className="text-subtle">{roleName[s.role]}</span>
                   </span>
-                  {s.firstLoginToday ? (
+                  {s.arrived ? (
+                    <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-emerald-300">
+                      {s.arrived.outAt ? `${fmtTime(s.arrived.inAt)} – ${fmtTime(s.arrived.outAt)}` : `Arrived ${fmtTime(s.arrived.inAt)}`}
+                    </span>
+                  ) : s.firstLoginToday ? (
                     <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-emerald-300">Signed in {fmtTime(s.firstLoginToday)}</span>
                   ) : (
                     <span className="rounded-md bg-white/10 px-2 py-0.5 text-muted">{s.active ? "Not yet" : "Disabled"}</span>
@@ -161,7 +185,14 @@ async function Dashboard() {
                 </li>
               ))}
             </ul>
-            <p className="mt-3 text-xs text-subtle">Based on sign-ins. Front-desk QR attendance comes in the next phase.</p>
+            <p className="mt-3 text-xs text-subtle">
+              Arrival comes from attendance. “Signed in” means they only opened the admin.{" "}
+              {desk && (
+                <Link href="/admin/attendance" className="underline underline-offset-4">
+                  Open attendance
+                </Link>
+              )}
+            </p>
           </Panel>
 
           {handlesMoney && d.todayByMode.length > 0 && (
