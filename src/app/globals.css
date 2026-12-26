@@ -160,6 +160,55 @@ body {
   animation: float 6s ease-in-out infinite;
 }
 
+/*
+ * Hero entrance in plain CSS, so it never waits for JavaScript. The text only
+ * moves (no fade): it is the largest paint on phones and must be visible at once.
+ */
+@keyframes hero-rise {
+  from {
+    transform: translateY(20px);
+  }
+}
+@keyframes hero-fade {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+}
+.hero-rise {
+  animation: hero-rise 0.7s var(--ease-out-quint);
+}
+.hero-fade {
+  animation: hero-fade 0.7s var(--ease-out-quint) 0.15s backwards;
+}
+
+/* Sections fade and rise as they scroll into view (components/motion/Reveal.tsx) */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .reveal {
+      animation: hero-fade linear both;
+      animation-timeline: view();
+      animation-range: entry var(--reveal-delay, 0px) entry calc(160px + var(--reveal-delay, 0px));
+    }
+  }
+}
+
+/* Cookie notice: data-consent is set in <head> before the first paint (components/GtmHead.tsx) */
+html:not([data-consent="ask"]) .cookie-notice {
+  display: none;
+}
+
+/* Calculators menu in the header */
+.menu-in {
+  animation: menu-in 0.15s ease-out;
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
 /* Slow rotation for the hero plate lettering (disabled by reduced-motion below) */
 @keyframes spin-slow {
   to {

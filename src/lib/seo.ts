@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { gym } from "@/data/gym";
+import { facilities, gym, personalTraining, plans, programs } from "@/data/gym";
 
 /**
  * Central SEO helpers. Every page builds its metadata through `pageMeta` so
@@ -12,7 +12,14 @@ import { gym } from "@/data/gym";
 export const siteUrl = gym.url.replace(/\/$/, "");
 export const absolute = (path = "/") => (path.startsWith("http") ? path : `${siteUrl}${path.startsWith("/") ? "" : "/"}${path}`);
 
-const defaultImage = { url: "/opengraph-image.jpg", width: 1200, height: 630, alt: `${gym.name}, unisex gym in Dindigul` };
+/** Share card for WhatsApp, Facebook, Instagram, X and LinkedIn (1200 × 630). */
+export const defaultImage = {
+  url: "/og-strong-fitness-club-dindigul.jpg",
+  width: 1200,
+  height: 630,
+  type: "image/jpeg",
+  alt: `${gym.name}, unisex gym in Dindigul: expert coaches, free diet plan and weekly body checkups. 1-year offer ₹11,999.`,
+};
 
 export function pageMeta({
   title,
@@ -25,7 +32,7 @@ export function pageMeta({
   title: string;
   description: string;
   path: string;
-  image?: { url: string; width?: number; height?: number; alt: string };
+  image?: { url: string; width?: number; height?: number; type?: string; alt: string };
   type?: "website" | "article";
   /** Skip the "| Strong Fitness Club" template (used by the home page). */
   absoluteTitle?: boolean;
@@ -45,7 +52,7 @@ export function pageMeta({
       description,
       images: [img],
     },
-    twitter: { card: "summary_large_image", title: fullTitle, description, images: [img.url] },
+    twitter: { card: "summary_large_image", title: fullTitle, description, images: [{ url: img.url, alt: img.alt }] },
   };
 }
 
@@ -81,8 +88,9 @@ export function gymLd() {
     name: gym.name,
     description: gym.description,
     url: siteUrl,
-    logo: absolute("/images/logo-neon.jpg"),
-    image: [absolute("/images/gym-interior-1.webp"), absolute("/images/gym-interior-2.webp")],
+    slogan: "Get stronger. See it every week.",
+    logo: { "@type": "ImageObject", url: absolute("/images/logo-neon.jpg"), width: 1024, height: 1024 },
+    image: [absolute(defaultImage.url), absolute("/images/gym-interior-1.webp"), absolute("/images/gym-interior-2.webp")],
     telephone: gym.phone.replace(/\s/g, ""),
     email: gym.email,
     ...(confirmed ? { sameAs: Object.values(gym.social) } : {}),
@@ -100,9 +108,60 @@ export function gymLd() {
     },
     hasMap: gym.mapLink,
     areaServed: { "@type": "City", name: "Dindigul" },
+    contactPoint: {
+      "@type": "ContactPoint",
+      contactType: "customer service",
+      telephone: gym.phone.replace(/\s/g, ""),
+      email: gym.email,
+      areaServed: "IN",
+    },
+    amenityFeature: facilities.map((name) => ({ "@type": "LocationFeatureSpecification", name, value: true })),
+    knowsAbout: programs.map((p) => p.title),
+    hasOfferCatalog: {
+      "@type": "OfferCatalog",
+      name: "Membership plans",
+      itemListElement: [
+        ...plans.map((p) => offerLd(`${p.name} gym membership (${p.period})`, p.price, "Full gym access, personal diet plan, workout chart and weekly body checkup.")),
+        offerLd(`${personalTraining.name} (${personalTraining.period})`, personalTraining.price, personalTraining.text),
+      ],
+    },
     openingHoursSpecification: gym.hours.spec.map((h) => ({ "@type": "OpeningHoursSpecification", dayOfWeek: h.days, opens: h.opens, closes: h.closes })),
   };
 }
+
+function offerLd(name: string, price: number, description: string) {
+  return {
+    "@type": "Offer",
+    name,
+    price,
+    priceCurrency: "INR",
+    availability: "https://schema.org/InStock",
+    url: absolute("/#pricing"),
+    itemOffered: { "@type": "Service", name, description, provider: { "@id": gymId } },
+  };
+}
+
+/** Describes one page and ties it to the site and the gym. */
+export const webPageLd = ({ path, name, description, type = "WebPage" }: { path: string; name: string; description: string; type?: "WebPage" | "CollectionPage" }) => ({
+  "@context": "https://schema.org",
+  "@type": type,
+  "@id": `${absolute(path)}#webpage`,
+  url: absolute(path),
+  name,
+  description,
+  inLanguage: "en-IN",
+  isPartOf: { "@id": websiteId },
+  about: { "@id": gymId },
+  primaryImageOfPage: { "@type": "ImageObject", url: absolute(defaultImage.url), width: 1200, height: 630 },
+});
+
+export const itemListLd = (name: string, items: { name: string; path: string }[]) => ({
+  "@context": "https://schema.org",
+  "@type": "ItemList",
+  name,
+  numberOfItems: items.length,
+  itemListElement: items.map((i, n) => ({ "@type": "ListItem", position: n + 1, name: i.name, url: absolute(i.path) })),
+});
 
 export const websiteLd = () => ({
   "@context": "https://schema.org",
@@ -110,6 +169,8 @@ export const websiteLd = () => ({
   "@id": websiteId,
   url: siteUrl,
   name: gym.name,
+  alternateName: [gym.shortName, "Strong Fitness Club Dindigul"],
+  description: gym.description,
   inLanguage: "en-IN",
   publisher: { "@id": gymId },
 });

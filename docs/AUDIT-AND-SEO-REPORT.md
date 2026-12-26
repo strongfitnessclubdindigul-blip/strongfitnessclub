@@ -155,3 +155,22 @@ Off-page:
 - `next build`: 898 pages prerendered, no warnings.
 - Production server checks: every page returns one H1, unique title, description, canonical, one `og:image`, expected JSON-LD types; unknown slugs return 404 with `noindex`; `robots.txt`, `sitemap.xml`, `llms.txt` served; security and cache headers present.
 - Responsive check: no horizontal scroll at 360, 390, 768 and 1024px on all page types.
+
+## 9. Update, 26 Dec 2026
+
+**Fixed:** canonicals, sitemap, `robots.txt` and share links named `strongfitnessclub.in`, which redirects to `www`. They now name `https://www.strongfitnessclub.in` everywhere (`src/data/gym.ts`).
+
+| Added | Where |
+|---|---|
+| Share card (1200 × 630) for WhatsApp, Facebook, Instagram, X, LinkedIn | `public/og-strong-fitness-club-dindigul.jpg`, used through `defaultImage` in `src/lib/seo.ts` |
+| Favicon set: `favicon.ico` (16/32/48), 192 px, Apple 180 px, app icons 192/512/maskable | `src/app`, `public/icons`; rebuild with `node scripts/make-icons.mjs [banner]` |
+| Web app manifest | `src/app/manifest.ts` |
+| Schema: plan offers with prices, amenities, contact point, WebPage, ItemList on hub pages | `src/lib/seo.ts` |
+| FAQs: membership cost, location, personal training (built from the plan data) | `src/data/gym.ts` |
+| More AI and search crawlers allowed | `src/app/robots.ts` |
+| IndexNow (Bing, Yandex and others): run `npm run seo:indexnow` after content changes go live | `scripts/indexnow.mjs`, key file in `public` |
+| `lastmod` in the sitemap: change the `updated` date with content edits | `src/app/sitemap.ts` |
+
+**Speed:** the hero and section fade-ins are now plain CSS instead of waiting for JavaScript, the cookie notice is part of the page HTML, and Tag Manager downloads after the page has loaded. Local scores on this computer read low on Best Practices because the Kaspersky browser add-in inserts its own script into `http://localhost` pages.
+
+When plan prices change, also replace the share card: ₹11,999 is written in the picture and in its alt text (`src/lib/seo.ts`).

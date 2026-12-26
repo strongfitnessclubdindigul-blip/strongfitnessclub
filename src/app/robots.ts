@@ -21,7 +21,14 @@ const aiBots = [
   "PerplexityBot",
   "Perplexity-User",
   "Google-Extended", // Gemini / AI Overviews training control
+  "Applebot", // Siri, Spotlight
   "Applebot-Extended",
+  "Amazonbot", // Alexa
+  "DuckAssistBot",
+  "MistralAI-User",
+  "Meta-ExternalAgent", // Meta AI
+  "Meta-ExternalFetcher",
+  "CCBot", // Common Crawl, used by many AI models
 ];
 
 export default function robots(): MetadataRoute.Robots {

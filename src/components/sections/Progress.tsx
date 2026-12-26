@@ -70,7 +70,7 @@ export function Progress() {
           />
           <ol className="mt-10 grid gap-3 sm:grid-cols-2">
             {progressSteps.map((s, i) => (
-              <FadeUp key={s.title} delay={i * 0.06} className="card p-5">
+              <FadeUp as="li" key={s.title} delay={i * 0.06} className="card p-5">
                 <span className="grid h-8 w-8 place-items-center rounded-full bg-brand text-sm font-bold text-ink">{i + 1}</span>
                 <p className="mt-4 font-semibold">{s.title}</p>
                 <p className="mt-0.5 text-[0.95rem] text-muted">{s.text}</p>

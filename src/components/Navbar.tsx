@@ -3,7 +3,6 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { gym, images, navLinks } from "@/data/gym";
 import { calcsByCategory } from "@/data/calculators";
@@ -12,12 +11,8 @@ import { Icon } from "./Icon";
 /** Desktop mega-menu listing every calculator, grouped by category. */
 function CalculatorsMenu({ onNavigate }: { onNavigate: () => void }) {
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: 6 }}
-      transition={{ duration: 0.15 }}
-      className="absolute top-full left-1/2 mt-3 w-[min(92vw,960px)] -translate-x-1/2 rounded-2xl border border-white/10 bg-[#111] p-6 shadow-pop"
+    <div
+      className="menu-in absolute top-full left-1/2 mt-3 w-[min(92vw,960px)] -translate-x-1/2 rounded-2xl border border-white/10 bg-[#111] p-6 shadow-pop"
     >
       <div className="grid grid-cols-4 gap-6">
         {calcsByCategory.map((g) => (
@@ -51,7 +46,7 @@ function CalculatorsMenu({ onNavigate }: { onNavigate: () => void }) {
           See all calculators <Icon name="arrow" className="h-4 w-4" />
         </Link>
       </div>
-    </motion.div>
+    </div>
   );
 }
 
@@ -151,7 +146,7 @@ export function Navbar() {
                 <path d="m6 9 6 6 6-6" />
               </svg>
             </button>
-            <AnimatePresence>{calcOpen && <CalculatorsMenu onNavigate={() => setCalcOpen(false)} />}</AnimatePresence>
+            {calcOpen && <CalculatorsMenu onNavigate={() => setCalcOpen(false)} />}
           </li>
           {navLinks.slice(3).map((l) => (
             <li key={l.href}>

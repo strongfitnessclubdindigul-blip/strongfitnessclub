@@ -1,27 +1,23 @@
-"use client";
-
-import { motion, useReducedMotion } from "motion/react";
-
-/** Gentle fade + rise when content first scrolls into view. Never moves images on scroll. */
+/**
+ * Gentle fade + rise when content first scrolls into view (see .reveal in globals.css).
+ * Plain CSS: no JavaScript, and content is simply visible in browsers without
+ * scroll-driven animations, for crawlers, and with "reduce motion" on.
+ */
 export function FadeUp({
   children,
-  className,
+  className = "",
   delay = 0,
+  as: Tag = "div",
 }: {
   children: React.ReactNode;
   className?: string;
+  /** Seconds; staggers neighbours that enter together. */
   delay?: number;
+  as?: "div" | "li";
 }) {
-  const reduce = useReducedMotion();
   return (
-    <motion.div
-      initial={reduce ? false : { opacity: 0, y: 20 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "0px 0px -60px 0px" }}
-      transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1], delay }}
-      className={className}
-    >
+    <Tag className={`reveal ${className}`} style={delay ? ({ "--reveal-delay": `${Math.round(delay * 400)}px` } as React.CSSProperties) : undefined}>
       {children}
-    </motion.div>
+    </Tag>
   );
 }

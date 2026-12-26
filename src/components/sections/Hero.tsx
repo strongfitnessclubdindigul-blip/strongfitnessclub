@@ -2,7 +2,6 @@ import Link from "next/link";
 import { formatINR, gym, personalTraining, plans, whatsappLink } from "@/data/gym";
 import { Icon } from "../Icon";
 import { PlateGraphic } from "../PlateGraphic";
-import { FadeUp } from "../motion/Reveal";
 
 export function Hero() {
   const monthly = plans.find((p) => p.months === 1) ?? plans[0];
@@ -12,7 +11,7 @@ export function Hero() {
       <div className="pointer-events-none absolute -top-40 right-[-10%] h-[600px] w-[600px] rounded-full bg-brand/10 blur-[140px]" aria-hidden />
 
       <div className="container-x grid items-center gap-16 lg:grid-cols-[1.1fr_1fr]">
-        <FadeUp>
+        <div className="hero-rise">
           <span className="chip">
             <span className="relative flex h-2 w-2">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand/60" />
@@ -37,7 +36,7 @@ export function Hero() {
               <p className="text-sm font-bold tracking-wide uppercase">Gym membership</p>
               <p className="mt-1 font-display text-[2.6rem] leading-none sm:text-5xl">
                 {formatINR(monthly.price)}
-                <span className="ml-1 font-sans text-lg font-bold">/ month</span>
+                <span className="ml-1 font-sans text-lg font-bold whitespace-nowrap">/ month</span>
               </p>
               <p className="mt-2 text-sm font-semibold text-ink/80">Diet plan + weekly body check included</p>
             </Link>
@@ -71,9 +70,9 @@ export function Hero() {
             </a>
           </div>
 
-        </FadeUp>
+        </div>
 
-        <FadeUp delay={0.15} className="relative mx-auto w-full max-w-[460px]">
+        <div className="hero-fade relative mx-auto w-full max-w-[460px]">
           <PlateGraphic />
 
           {/* floating info cards */}
@@ -99,7 +98,7 @@ export function Hero() {
               </div>
             </div>
           </div>
-        </FadeUp>
+        </div>
       </div>
     </section>
   );

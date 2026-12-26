@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
 /**
  * Cookie choice and click tracking. Tag Manager itself is loaded in <head> by GtmHead.tsx
@@ -22,21 +22,8 @@ declare global {
   }
 }
 
-export const OPEN_CONSENT_EVENT = "sfc:open-consent";
-
 export function Analytics() {
-  const [choice, setChoice] = useState<Choice | null | undefined>(undefined);
   const isPrivate = PRIVATE_PAGE.test(usePathname() ?? "");
-
-  // Read the saved choice once on the client (undefined = not read yet, null = never asked)
-  useEffect(() => {
-    const saved = localStorage.getItem(KEY) as Choice | null;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time read of browser storage
-    setChoice(saved);
-    const reopen = () => setChoice(null);
-    window.addEventListener(OPEN_CONSENT_EVENT, reopen);
-    return () => window.removeEventListener(OPEN_CONSENT_EVENT, reopen);
-  }, []);
 
   // Delegated click tracking for contact actions
   useEffect(() => {
@@ -63,46 +50,52 @@ export function Analytics() {
     };
   }, [isPrivate]);
 
-  if (isPrivate) return null;
+  return null;
+}
 
+/**
+ * Cookie notice. It is part of the page HTML so it paints with everything else, and is
+ * shown only while <html data-consent="ask">, which GtmHead sets before the first paint.
+ */
+export function CookieNotice() {
   const decide = (c: Choice) => {
-    localStorage.setItem(KEY, c);
+    try {
+      localStorage.setItem(KEY, c);
+    } catch {
+      // Storage blocked: the choice still applies to this page view
+    }
     window.gtag?.("consent", "update", { analytics_storage: c });
-    setChoice(c);
+    document.documentElement.dataset.consent = c;
   };
 
   return (
-    <>
-      {choice === null && (
-        <div
-          role="region"
-          aria-label="Cookie choice"
-          className="fixed inset-x-3 bottom-3 z-[55] mx-auto max-w-xl rounded-xl border border-white/15 bg-[#111] p-4 shadow-pop sm:inset-x-6 sm:bottom-6 sm:p-5"
-        >
-          <p className="text-[0.95rem]">
-            Can we use Google Analytics cookies to see which pages are useful? No ads, and you can change this any time.{" "}
-            <a href="/privacy" className="link">
-              Privacy policy
-            </a>
-          </p>
-          <div className="mt-4 flex gap-2">
-            <button type="button" onClick={() => decide("granted")} className="btn btn-primary !min-h-11 flex-1">
-              Allow
-            </button>
-            <button type="button" onClick={() => decide("denied")} className="btn btn-secondary !min-h-11 flex-1">
-              Decline
-            </button>
-          </div>
-        </div>
-      )}
-    </>
+    <div
+      role="region"
+      aria-label="Cookie choice"
+      className="cookie-notice fixed inset-x-3 bottom-3 z-[55] mx-auto max-w-xl rounded-xl border border-white/15 bg-[#111] p-4 shadow-pop sm:inset-x-6 sm:bottom-6 sm:p-5"
+    >
+      <p className="text-[0.95rem]">
+        Can we use Google Analytics cookies to see which pages are useful? No ads, and you can change this any time.{" "}
+        <a href="/privacy" className="link">
+          Privacy policy
+        </a>
+      </p>
+      <div className="mt-4 flex gap-2">
+        <button type="button" onClick={() => decide("granted")} className="btn btn-primary !min-h-11 flex-1">
+          Allow
+        </button>
+        <button type="button" onClick={() => decide("denied")} className="btn btn-secondary !min-h-11 flex-1">
+          Decline
+        </button>
+      </div>
+    </div>
   );
 }
 
 /** Footer link that reopens the cookie choice. */
 export function CookieSettingsButton() {
   return (
-    <button type="button" onClick={() => window.dispatchEvent(new Event(OPEN_CONSENT_EVENT))} className="hover:text-paper">
+    <button type="button" onClick={() => { document.documentElement.dataset.consent = "ask"; }} className="hover:text-paper">
       Cookie settings
     </button>
   );

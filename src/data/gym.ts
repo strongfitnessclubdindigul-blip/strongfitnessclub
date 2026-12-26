@@ -10,13 +10,21 @@
  * Everything else is drawn in code (src/components/Icon.tsx, graphics).
  */
 
+/**
+ * The live site is served from www; the bare domain redirects there. Canonicals,
+ * sitemap and share links must name the final address, so the bare domain is
+ * corrected even if NEXT_PUBLIC_SITE_URL was set without www.
+ */
+const liveUrl = "https://www.strongfitnessclub.in";
+const siteAddress = (process.env.NEXT_PUBLIC_SITE_URL || liveUrl).replace(/\/$/, "").replace(/^https?:\/\/strongfitnessclub\.in$/, liveUrl);
+
 export const gym = {
   name: "Strong Fitness Club",
   shortName: "Strong Fitness",
   tagline: "Unisex Gym • Dindigul",
   description:
     "Strong Fitness Club is a spacious unisex gym in R.M Colony, Dindigul. Open Monday to Saturday 5:30–10 AM and 4–9 PM, and Sunday 7–10 AM, with modern strength and cardio equipment, personal trainers, free diet plans and weekly body checkups.",
-  url: process.env.NEXT_PUBLIC_SITE_URL ?? "https://strongfitnessclub.in",
+  url: siteAddress,
 
   phone: "+91 86672 72846",
   phoneHref: "tel:+918667272846",
@@ -164,7 +172,17 @@ export const trainers: {
   { initials: "CC", role: "Conditioning Coach", focus: "CrossFit, HIIT & fat loss", look: { skin: "#94603f", hair: "#1c1612", shirt: "#ffc72c", style: "curly" } },
 ];
 
+const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+
 export const faqs = [
+  {
+    q: "How much does gym membership cost in Dindigul at Strong Fitness Club?",
+    a: `Membership is ${plans.map((p) => `${rupees(p.price)} for ${p.period}`).join(", ")}. The annual plan works out to about ₹1,000 a month. Every plan includes full gym access, a personal diet plan, a workout chart and a weekly body checkup.`,
+  },
+  {
+    q: "Where is Strong Fitness Club located?",
+    a: `${gym.name} is at ${gym.address.line1}, ${gym.address.line2}, ${gym.address.city}, ${gym.address.state} ${gym.address.pincode}. Call or WhatsApp ${gym.phone} for directions.`,
+  },
   {
     q: "What are the gym timings?",
     a: "Monday to Saturday: 5:30 AM to 10:00 AM and 4:00 PM to 9:00 PM. Sunday: 7:00 AM to 10:00 AM.",
@@ -172,6 +190,10 @@ export const faqs = [
   {
     q: "Is the diet plan really free?",
     a: "Yes. Every member gets a personalised diet plan and workout chart at no extra cost, sent to your WhatsApp.",
+  },
+  {
+    q: "Do you offer personal training?",
+    a: `Yes. One-on-one personal training is ${rupees(personalTraining.price)} per month on offer (regular price ${rupees(personalTraining.regularPrice)}), and gym membership is included.`,
   },
   {
     q: "Is this gym for both men and women?",

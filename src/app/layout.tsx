@@ -3,9 +3,9 @@ import { Suspense } from "react";
 import { Archivo, Inter } from "next/font/google";
 import { gym } from "@/data/gym";
 import { JsonLd } from "@/components/JsonLd";
-import { Analytics } from "@/components/Analytics";
+import { Analytics, CookieNotice } from "@/components/Analytics";
 import { GtmHead } from "@/components/GtmHead";
-import { gymLd, siteUrl, websiteLd } from "@/lib/seo";
+import { defaultImage, gymLd, siteUrl, websiteLd } from "@/lib/seo";
 import "./globals.css";
 
 // Only the weights we use are downloaded; `swap` keeps text visible while fonts load.
@@ -26,10 +26,21 @@ export const metadata: Metadata = {
     type: "website",
     locale: "en_IN",
     siteName: gym.name,
-    images: [{ url: "/opengraph-image.jpg", width: 1200, height: 630, alt: `${gym.name}, unisex gym in Dindigul` }],
+    images: [defaultImage],
   },
-  twitter: { card: "summary_large_image", images: ["/opengraph-image.jpg"] },
-  robots: { index: true, follow: true, googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1 } },
+  twitter: { card: "summary_large_image", images: [{ url: defaultImage.url, alt: defaultImage.alt }] },
+  // Full snippets, large image previews: search and AI answers may quote the pages freely.
+  robots: {
+    index: true,
+    follow: true,
+    "max-image-preview": "large",
+    "max-snippet": -1,
+    "max-video-preview": -1,
+    googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1, "max-video-preview": -1 },
+  },
+  appleWebApp: { capable: true, title: gym.shortName, statusBarStyle: "black" },
+  // Location hints read by Bing and some directories
+  other: { "geo.region": "IN-TN", "geo.placename": `${gym.address.city}, ${gym.address.state}` },
   formatDetection: { telephone: true, address: true, email: true },
   // Set these in Vercel → Settings → Environment Variables after verifying ownership.
   verification: {
@@ -45,7 +56,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en-IN" data-scroll-behavior="smooth" className={`${archivo.variable} ${inter.variable}`}>
+    <html lang="en-IN" suppressHydrationWarning data-scroll-behavior="smooth" className={`${archivo.variable} ${inter.variable}`}>
       <head>
         <GtmHead />
       </head>
@@ -55,6 +66,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </a>
         <JsonLd data={[gymLd(), websiteLd()]} />
         {children}
+        <CookieNotice />
         {/* Reads the current path, so it needs its own boundary on dynamic routes */}
         <Suspense fallback={null}>
           <Analytics />

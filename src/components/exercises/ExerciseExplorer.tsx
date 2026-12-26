@@ -198,6 +198,7 @@ export function ExerciseExplorer() {
               filterCount ? "border-brand bg-brand-soft text-brand" : "border-line bg-card text-paper hover:border-white/25"
             }`}
             aria-haspopup="dialog"
+            aria-label={filterCount > 0 ? `Filters, ${filterCount} active` : "Filters"}
           >
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
               <path d="M4 6h16M7 12h10M10 18h4" />

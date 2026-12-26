@@ -1,21 +1,24 @@
-import type { Metadata } from "next";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { PageHeader } from "@/components/PageHeader";
 import { RoutineCards } from "@/components/exercises/RoutineCards";
+import { JsonLd } from "@/components/JsonLd";
+import { itemListLd, pageMeta } from "@/lib/seo";
+import { routines } from "@/data/routines";
 import { phaseMeta } from "@/data/exercises/muscles";
 
-export const metadata: Metadata = {
+export const metadata = pageMeta({
   title: "Guided Warm-up & Cool-down Routines",
   description: "Free follow-along warm-up, cool-down stretching and recovery routines. A built-in timer moves you to the next exercise and beeps when it's time to switch.",
-  alternates: { canonical: "/routines" },
-};
+  path: "/routines",
+});
 
 export default function RoutinesPage() {
   return (
     <>
       <Navbar />
       <main id="main" className="container-x pb-24">
+        <JsonLd data={itemListLd("Guided routines", routines.map((r) => ({ name: r.title, path: `/routines/${r.id}` })))} />
         <PageHeader
           crumbs={[{ name: "Home", href: "/" }, { name: "Exercises", href: "/exercises" }, { name: "Routines" }]}
           title="Guided routines"

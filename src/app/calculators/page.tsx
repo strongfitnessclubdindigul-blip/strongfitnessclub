@@ -1,22 +1,24 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { Icon } from "@/components/Icon";
 import { PageHeader } from "@/components/PageHeader";
+import { JsonLd } from "@/components/JsonLd";
+import { itemListLd, pageMeta } from "@/lib/seo";
 import { calcsByCategory, calculators } from "@/data/calculators";
 
-export const metadata: Metadata = {
+export const metadata = pageMeta({
   title: "Fitness Calculators in kg: 1RM, Calories, BMI",
   description: `${calculators.length} free calculators in kg: one-rep max, strength level, plates, DOTS, calories, macros, protein, BMI and body fat, with Indian standards.`,
-  alternates: { canonical: "/calculators" },
-};
+  path: "/calculators",
+});
 
 export default function CalculatorsHub() {
   return (
     <>
       <Navbar />
       <main id="main" className="container-x pb-24">
+        <JsonLd data={itemListLd("Fitness calculators", calculators.map((c) => ({ name: c.title, path: `/calculators/${c.slug}` })))} />
         <PageHeader
           crumbs={[{ name: "Home", href: "/" }, { name: "Calculators" }]}
           title="Fitness calculators"
