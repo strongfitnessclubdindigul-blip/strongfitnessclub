@@ -4,16 +4,18 @@ import { Suspense } from "react";
 import { and, asc, desc, eq, gte } from "drizzle-orm";
 import { can, requireUser } from "@/lib/auth";
 import { getDb, schema } from "@/lib/db";
+import { memberBalances } from "@/lib/admin/dues";
 import { baseUrl, waLink } from "@/lib/admin/notify";
 import { docTitle } from "@/lib/admin/billing";
-import { addDays, ageOn, fmtDate, fmtDateTime, fmtTime, isoDate, payModeLabel, rupees, statusClass, statusFor, statusLabel } from "@/lib/admin/util";
-import { addMeasurement, recordPayment, renewMembership, saveDietPlan, voidPayment } from "../../../_actions/members";
+import { addDays, ageOn, dueText, fmtDate, fmtDateTime, fmtTime, isoDate, payModeLabel, rupees, statusClass, statusFor, statusLabel } from "@/lib/admin/util";
+import { addMeasurement, deletePlan, editPlan, recordPayment, renewMembership, saveDietPlan, voidPayment } from "../../../_actions/members";
 import { PageTitle } from "@/components/admin/PageTitle";
 import { ActionForm } from "@/components/admin/ActionForm";
-import { MeasurementFields, PlanPaymentFields } from "@/components/admin/FormParts";
+import { BalancePaymentFields, MeasurementFields, PlanPaymentFields } from "@/components/admin/FormParts";
 import { Field } from "@/components/admin/ui";
 import { inputCls } from "@/components/admin/styles";
 import { CopyButton } from "@/components/admin/CopyButton";
+import { MemberTabs } from "@/components/admin/MemberTabs";
 import { PtPanel } from "@/components/admin/PtPanel";
 
 export const metadata = { title: "Member" };
@@ -62,7 +64,7 @@ async function Member({ params, searchParams }: { params: PageProps<"/admin/memb
   const m = (await db.select().from(schema.members).where(eq(schema.members.id, memberId)).limit(1))[0];
   if (!m) notFound();
 
-  const [plans, mships, pays, meas, msgs, trainerRows, visits, diets] = await Promise.all([
+  const [plans, mships, pays, meas, msgs, trainerRows, visits, diets, bal] = await Promise.all([
     db.select().from(schema.plans).where(eq(schema.plans.active, true)).orderBy(asc(schema.plans.sort)),
     db.select().from(schema.memberships).where(eq(schema.memberships.memberId, memberId)).orderBy(desc(schema.memberships.endDate)),
     db.select().from(schema.payments).where(eq(schema.payments.memberId, memberId)).orderBy(desc(schema.payments.paidAt)),
@@ -71,6 +73,7 @@ async function Member({ params, searchParams }: { params: PageProps<"/admin/memb
     db.select({ id: schema.users.id, name: schema.users.name, active: schema.users.active }).from(schema.users).where(eq(schema.users.role, "trainer")).orderBy(asc(schema.users.name)),
     db.select().from(schema.attendance).where(and(eq(schema.attendance.memberId, memberId), gte(schema.attendance.day, addDays(isoDate(), -29)))).orderBy(desc(schema.attendance.day)),
     db.select({ d: schema.dietPlans, by: schema.users.name }).from(schema.dietPlans).leftJoin(schema.users, eq(schema.users.id, schema.dietPlans.byUser)).where(eq(schema.dietPlans.memberId, memberId)).orderBy(desc(schema.dietPlans.id)).limit(5),
+    memberBalances(memberId),
   ]);
   const allTrainers = new Map(trainerRows.map((t) => [t.id, t.name]));
   const activeTrainers = trainerRows.filter((t) => t.active).map((t) => ({ id: t.id, name: t.name }));
@@ -80,8 +83,11 @@ async function Member({ params, searchParams }: { params: PageProps<"/admin/memb
   const status = statusFor(latestGym?.endDate, today);
   const pt = mships.find((x) => x.kind === "pt" && !x.stoppedAt && x.startDate <= today && x.endDate >= today);
   const billed = mships.reduce((s, x) => s + x.price, 0);
-  const paid = pays.filter((p) => !p.voided).reduce((s, p) => s + p.amount, 0);
-  const balance = Math.max(0, billed - paid);
+  const paid = pays.filter((p) => !p.voided).reduce((s, p) => s + (p.base ?? p.amount), 0);
+  const unpaid = bal.filter((b) => b.due > 0).sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999"));
+  const balance = unpaid.reduce((s, b) => s + b.due, 0);
+  const nextDue = unpaid[0] ? dueText(unpaid[0].dueDate, today) : null;
+  const fixed = m.fixedPrice != null && m.fixedPlanId ? { planId: m.fixedPlanId, price: m.fixedPrice, note: m.fixedNote } : null;
   const cardUrl = `${await baseUrl()}/card/${m.cardToken}`;
   const shareText = `Hi ${m.name}, here is your Strong Fitness Club membership card (Member ID ${m.code}). Show the QR at the front desk: ${cardUrl}`;
   const shareWa = waLink(m.phone, shareText);
@@ -137,10 +143,13 @@ async function Member({ params, searchParams }: { params: PageProps<"/admin/memb
                 PT{pt.trainerId && allTrainers.get(pt.trainerId) ? ` with ${allTrainers.get(pt.trainerId)}` : ""} till {fmtDate(pt.endDate)}
               </span>
             )}
-            {money && balance > 0 && <span className="rounded-md bg-red-500/15 px-2 py-1 font-semibold text-red-300">Balance due {rupees(balance)}</span>}
+            {money && balance > 0 && <span className="rounded-md bg-red-500/15 px-2 py-1 font-semibold text-red-300">Balance {rupees(balance)}, {nextDue?.text.toLowerCase()}</span>}
+            {money && fixed && <span className="rounded-md bg-white/10 px-2 py-1 text-muted">Special price {rupees(fixed.price)}{fixed.note ? ` (${fixed.note})` : ""}</span>}
           </div>
         </div>
       </div>
+
+      <MemberTabs id={m.id} active="overview" />
 
       <div className="grid gap-4 xl:grid-cols-[1.35fr_1fr]">
         <div className="min-w-0 space-y-4">
@@ -163,31 +172,72 @@ async function Member({ params, searchParams }: { params: PageProps<"/admin/memb
             {mships.length === 0 ? (
               <p className="text-sm text-subtle">No plan yet. Add one with “Renew / add plan”.</p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="text-left text-subtle">
-                    <tr>
-                      <th className="py-2 pr-3 font-medium">Plan</th>
-                      <th className="py-2 pr-3 font-medium">From</th>
-                      <th className="py-2 pr-3 font-medium">To</th>
-                      {money && <th className="py-2 text-right font-medium">Price</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {mships.map((x) => (
-                      <tr key={x.id} className="border-t border-line">
-                        <td className="py-2.5 pr-3">
-                          {x.planName}
-                          {money && x.discount > 0 && <span className="block text-xs text-subtle">Discount {rupees(x.discount)}</span>}
-                        </td>
-                        <td className="py-2.5 pr-3 whitespace-nowrap">{fmtDate(x.startDate)}</td>
-                        <td className="py-2.5 pr-3 whitespace-nowrap">{fmtDate(x.endDate)}</td>
-                        {money && <td className="py-2.5 text-right tabular-nums">{rupees(x.price)}</td>}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <ul className="divide-y divide-line text-sm">
+                {mships.map((x) => {
+                  const b = bal.find((y) => y.membershipId === x.id);
+                  const d = b?.due ? dueText(b.dueDate, today) : null;
+                  return (
+                    <li key={x.id} className="py-3 first:pt-0">
+                      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+                        <div>
+                          <p className="font-medium">{x.planName}</p>
+                          <p className="text-muted">
+                            {fmtDate(x.startDate)} to {fmtDate(x.endDate)}
+                          </p>
+                        </div>
+                        {money && b && (
+                          <div className="text-right tabular-nums">
+                            <p className="font-medium">{rupees(x.price)}</p>
+                            {x.discount > 0 && <p className="text-xs text-subtle">Normal price {rupees(x.price + x.discount)}</p>}
+                          </div>
+                        )}
+                      </div>
+                      {money && x.priceNote && <p className="mt-0.5 text-subtle">Special price: {x.priceNote}</p>}
+                      {money && b && b.due > 0 && d && (
+                        <p className={`mt-2 rounded-lg px-3 py-2 ${d.late ? "bg-red-500/10 text-red-300" : "bg-amber-400/10 text-amber-300"}`}>
+                          Paid {rupees(b.paid)}, balance <strong className="tabular-nums">{rupees(b.due)}</strong>
+                          {b.dueDate ? ` by ${fmtDate(b.dueDate)} (${d.text.toLowerCase()})` : ". No date set for the balance"}
+                        </p>
+                      )}
+                      {money && b && (me.role === "owner" || b.due > 0) && (
+                        <details className="mt-2">
+                          <summary className="cursor-pointer text-xs text-subtle hover:text-paper">{me.role === "owner" ? "Correct this plan" : "Change the balance date"}</summary>
+                          <div className="mt-3 space-y-4">
+                            <ActionForm action={editPlan.bind(null, x.id)} submitLabel="Save changes" resetOnSuccess={false}>
+                              <div className="grid gap-4 sm:grid-cols-2">
+                                {me.role === "owner" && (
+                                  <>
+                                    <Field label="From">
+                                      <input name="startDate" type="date" required defaultValue={x.startDate} className={inputCls} />
+                                    </Field>
+                                    <Field label="To">
+                                      <input name="endDate" type="date" required defaultValue={x.endDate} className={inputCls} />
+                                    </Field>
+                                    <Field label="Price (₹)">
+                                      <input name="price" type="number" min={0} step="0.01" required defaultValue={x.price / 100} className={inputCls} />
+                                    </Field>
+                                    <Field label="Reason for a special price">
+                                      <input name="priceNote" maxLength={100} defaultValue={x.priceNote ?? ""} className={inputCls} />
+                                    </Field>
+                                  </>
+                                )}
+                                <Field label="Balance to be paid by">
+                                  <input name="dueDate" type="date" defaultValue={x.dueDate ?? ""} className={inputCls} />
+                                </Field>
+                              </div>
+                            </ActionForm>
+                            {me.role === "owner" && x.kind === "membership" && (
+                              <ActionForm action={deletePlan.bind(null, x.id)} submitLabel="Delete this plan" danger>
+                                <p className="text-sm text-subtle">For a plan added by mistake. Only possible when no payment is linked to it.</p>
+                              </ActionForm>
+                            )}
+                          </div>
+                        </details>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
             )}
             {money && (
               <p className="mt-3 text-sm text-muted">
@@ -198,7 +248,14 @@ async function Member({ params, searchParams }: { params: PageProps<"/admin/memb
           </Box>
 
           {can.takePayments(me.role) && (
-            <Box title="Payments">
+            <Box
+              title="Payments"
+              action={
+                <Link href={`/admin/payments/new?member=${m.id}`} className="link text-sm">
+                  Add payment
+                </Link>
+              }
+            >
               {pays.length === 0 ? (
                 <p className="text-sm text-subtle">No payments yet.</p>
               ) : (
@@ -384,40 +441,12 @@ async function Member({ params, searchParams }: { params: PageProps<"/admin/memb
             <>
               <Disclosure title="Renew / add gym plan">
                 <ActionForm action={renewMembership.bind(null, m.id)} submitLabel="Add plan" pendingLabel="Adding…">
-                  <PlanPaymentFields plans={planOptions.filter((p) => p.kind === "membership")} defaultStart={nextStart} />
+                  <PlanPaymentFields plans={planOptions.filter((p) => p.kind === "membership")} defaultStart={nextStart} today={today} fixed={fixed} />
                 </ActionForm>
               </Disclosure>
               <Disclosure title="Record a payment">
                 <ActionForm action={recordPayment.bind(null, m.id)} submitLabel="Save payment & send receipt" pendingLabel="Saving…">
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Amount (₹)" hint={balance > 0 ? `Balance due ${rupees(balance)}` : undefined}>
-                      <input name="amountPaid" type="number" min={1} step={1} inputMode="numeric" required defaultValue={balance > 0 ? balance / 100 : undefined} className={inputCls} />
-                    </Field>
-                    <Field label="Paid by">
-                      <select name="mode" className={inputCls}>
-                        <option value="cash">Cash</option>
-                        <option value="upi">UPI</option>
-                        <option value="card">Card</option>
-                        <option value="bank">Bank transfer</option>
-                      </select>
-                    </Field>
-                    <Field label="For">
-                      <select name="membershipId" className={inputCls}>
-                        <option value="">General / other</option>
-                        {mships.map((x) => (
-                          <option key={x.id} value={x.id}>
-                            {x.planName} ({fmtDate(x.startDate)})
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                    <Field label="Description">
-                      <input name="description" defaultValue="Balance payment" className={inputCls} />
-                    </Field>
-                    <Field label="Reference" className="sm:col-span-2">
-                      <input name="reference" placeholder="UPI / transaction ID (optional)" className={inputCls} />
-                    </Field>
-                  </div>
+                  <BalancePaymentFields today={today} plans={unpaid.map((b) => ({ id: b.membershipId, label: `${b.planName} (${fmtDate(b.startDate)})`, due: b.due }))} />
                 </ActionForm>
               </Disclosure>
             </>
@@ -444,10 +473,14 @@ async function Member({ params, searchParams }: { params: PageProps<"/admin/memb
               {[
                 ["Gender", m.gender ?? "–"],
                 ["Date of birth", m.dob ? `${fmtDate(m.dob)}${age != null ? ` (age ${age})` : ""}` : "–"],
-                ["Batch", m.batch ?? "–"],
+                ["Gym time", m.batch ?? "–"],
                 ["Blood group", m.bloodGroup ?? "–"],
                 ["Address", m.address ?? "–"],
-                ["Emergency", m.emergencyName ? `${m.emergencyName}${m.emergencyPhone ? `, ${m.emergencyPhone}` : ""}` : "–"],
+                ...(m.altPhone ? [["Other number", m.altPhone]] : []),
+                ["Emergency 1", [m.emergencyName, m.emergencyPhone].filter(Boolean).join(", ") || "–"],
+                ["Emergency 2", [m.emergency2Name, m.emergency2Phone].filter(Boolean).join(", ") || "–"],
+                ...(can.editMembers(me.role) ? [["ID proof", m.idType ?? (m.idPhoto ? "Photo saved" : "Not collected")]] : []),
+                ...(m.extra ?? []).map((x) => [x.label, x.value]),
                 ...(m.guardianName ? [["Guardian", m.guardianName]] : []),
                 ["Health", m.healthNotes ?? "None noted"],
                 ["WhatsApp updates", m.consentWhatsapp ? "Yes" : "No"],
@@ -455,13 +488,20 @@ async function Member({ params, searchParams }: { params: PageProps<"/admin/memb
                 ["Joined", fmtDate(m.createdAt)],
                 ["Terms accepted", fmtDateTime(m.termsAcceptedAt)],
                 ...(m.notes ? [["Notes", m.notes]] : []),
-              ].map(([k, v]) => (
-                <div key={k} className="contents">
+              ].map(([k, v], i) => (
+                <div key={i} className="contents">
                   <dt className="text-subtle">{k}</dt>
                   <dd className="min-w-0 break-words">{v}</dd>
                 </div>
               ))}
             </dl>
+            {m.idPhoto && can.editMembers(me.role) && (
+              <details className="mt-4">
+                <summary className="cursor-pointer text-sm text-subtle hover:text-paper">Show the ID photo</summary>
+                {/* eslint-disable-next-line @next/next/no-img-element -- stored data URL */}
+                <img src={m.idPhoto} alt={`ID proof of ${m.name}`} className="mt-2 w-full rounded-lg border border-line bg-white" />
+              </details>
+            )}
             {(m.paperFront || m.paperBack) && (
               <div className="mt-4">
                 <p className="text-sm text-subtle">Paper form (old register)</p>

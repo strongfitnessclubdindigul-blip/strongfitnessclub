@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { getDb, schema } from "../db";
+import { openDues } from "./dues";
 import { addDays, isoDate, istStart } from "./util";
 
 const { payments, members, memberships, users, attendance } = schema;
@@ -12,18 +13,15 @@ export const monthRange = (month: string) => {
   return { from: `${month}-01`, next, to: addDays(next, -1) };
 };
 
-/** Members who still owe money: everything billed minus everything paid. */
+/** Members who still owe money, one row each, with the earliest promised date. */
 export async function duesList() {
-  const db = await getDb();
-  const billed = db.select({ memberId: memberships.memberId, total: int(sql`sum(${memberships.price})`).as("billed") }).from(memberships).groupBy(memberships.memberId).as("b");
-  const paid = db.select({ memberId: payments.memberId, total: int(sql`sum(${payments.amount})`).as("paid") }).from(payments).where(eq(payments.voided, false)).groupBy(payments.memberId).as("p");
-  return db
-    .select({ id: members.id, name: members.name, code: members.code, phone: members.phone, due: int(sql`${billed.total} - coalesce(${paid.total}, 0)`).as("due") })
-    .from(members)
-    .innerJoin(billed, eq(billed.memberId, members.id))
-    .leftJoin(paid, eq(paid.memberId, members.id))
-    .where(sql`${billed.total} - coalesce(${paid.total}, 0) > 0`)
-    .orderBy(sql`5 desc`);
+  const rows = new Map<number, { id: number; name: string; code: string; phone: string; due: number; dueDate: string | null }>();
+  for (const d of await openDues()) {
+    const r = rows.get(d.memberId);
+    if (r) r.due += d.due;
+    else rows.set(d.memberId, { id: d.memberId, name: d.member.name, code: d.member.code, phone: d.member.phone, due: d.due, dueDate: d.dueDate });
+  }
+  return [...rows.values()];
 }
 
 export async function monthReport(month: string) {

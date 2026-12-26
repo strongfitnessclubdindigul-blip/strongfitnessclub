@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { requireRole } from "@/lib/auth";
 import { getDb, schema } from "@/lib/db";
 import { baseUrl } from "@/lib/admin/notify";
+import { getSettings } from "@/lib/admin/settings";
 import { getWa, saveWa, templateGuide } from "@/lib/admin/whatsapp";
-import { fmtDateTime } from "@/lib/admin/util";
+import { fmtDateTime, isoDate, istStart } from "@/lib/admin/util";
 import { newVerifyToken, saveWhatsapp, testWhatsapp } from "../../../_actions/whatsapp";
 import { PageTitle } from "@/components/admin/PageTitle";
+import { AutoSwitch } from "@/components/admin/AutoSwitch";
 import { ActionForm } from "@/components/admin/ActionForm";
 import { CopyButton } from "@/components/admin/CopyButton";
 import { Field } from "@/components/admin/ui";
@@ -71,12 +73,28 @@ async function Whatsapp() {
   }
   const db = await getDb();
   const inbox = await db.select().from(schema.waInbound).where(eq(schema.waInbound.direction, "in")).orderBy(desc(schema.waInbound.at)).limit(10);
+  const X = schema.messages;
+  const today = isoDate();
+  const n = (cond: ReturnType<typeof sql>) => sql<number>`count(*) filter (where ${cond})`.mapWith(Number);
+  const [[count], { autoSend }] = await Promise.all([
+    db
+      .select({
+        today: n(sql`${X.status} = 'sent' and ${X.sentAt} >= ${istStart(today)}`),
+        month: n(sql`${X.status} = 'sent' and ${X.sentAt} >= ${istStart(`${today.slice(0, 7)}-01`)}`),
+        total: n(sql`${X.status} = 'sent'`),
+        waiting: n(sql`${X.status} = 'pending'`),
+        failed: n(sql`${X.status} = 'failed'`),
+      })
+      .from(X)
+      .where(eq(X.channel, "whatsapp")),
+    getSettings(),
+  ]);
   const site = await baseUrl();
   const callback = `${site}/api/whatsapp/webhook`;
   const local = /localhost|127\.0\.0\.1/.test(site);
   const mask = (v: string) => (v ? `Saved (ends …${v.slice(-4)})` : "Not saved");
 
-  const status = !wa.phoneNumberId || !wa.accessToken ? { t: "Not connected", c: "bg-white/10 text-muted" } : wa.lastTestOk ? { t: wa.enabled ? "Connected and sending" : "Connected, sending is off", c: "bg-emerald-500/15 text-emerald-300" } : wa.lastTestOk === false ? { t: "Connection failed", c: "bg-red-500/15 text-red-300" } : { t: "Saved, not tested yet", c: "bg-amber-400/15 text-amber-300" };
+  const status = !wa.phoneNumberId || !wa.accessToken ? { t: "Not connected", c: "bg-white/10 text-muted" } : wa.lastTestOk ? { t: autoSend ? "Connected and sending" : "Connected, auto messages are off", c: "bg-emerald-500/15 text-emerald-300" } : wa.lastTestOk === false ? { t: "Connection failed", c: "bg-red-500/15 text-red-300" } : { t: "Saved, not tested yet", c: "bg-amber-400/15 text-amber-300" };
 
   return (
     <div className="max-w-4xl">
@@ -107,6 +125,32 @@ async function Whatsapp() {
           {null}
         </ActionForm>
       </section>
+
+      <div className="mb-4">
+        <AutoSwitch on={autoSend} />
+      </div>
+      <dl className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
+        {(
+          [
+            ["Sent today", count.today],
+            ["Sent this month", count.month],
+            ["Sent in total", count.total],
+            ["Waiting", count.waiting],
+            ["Failed", count.failed],
+          ] as const
+        ).map(([k, v]) => (
+          <div key={k} className="rounded-2xl border border-line bg-card p-4">
+            <dt className="text-sm text-muted">{k}</dt>
+            <dd className={`mt-1 font-display text-2xl tabular-nums ${k === "Failed" && v ? "text-red-300" : ""}`}>{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="-mt-2 mb-4 text-sm text-subtle">
+        WhatsApp messages only.{" "}
+        <Link href="/admin/messages" className="underline underline-offset-4">
+          See every message
+        </Link>
+      </p>
 
       <div className="grid gap-4 lg:grid-cols-[1fr_1.1fr]">
         <section className="rounded-2xl border border-line bg-card p-5">
@@ -159,13 +203,16 @@ async function Whatsapp() {
           <section className="rounded-2xl border border-line bg-card p-5">
             <h2 className="mb-4 font-semibold">Connection details</h2>
             <ActionForm action={saveWhatsapp} submitLabel="Save" resetOnSuccess={false}>
-              <Field label="Phone number ID">
+              <Field label="WhatsApp number" hint="The gym's number, for your reference.">
+                <input name="displayNumber" type="tel" maxLength={25} defaultValue={wa.displayNumber} className={inputCls} />
+              </Field>
+              <Field label="WhatsApp number ID (Phone number ID)">
                 <input name="phoneNumberId" defaultValue={wa.phoneNumberId} inputMode="numeric" className={inputCls} />
               </Field>
-              <Field label="WhatsApp Business Account ID">
+              <Field label="Business ID (WhatsApp Business Account ID)">
                 <input name="wabaId" defaultValue={wa.wabaId} inputMode="numeric" className={inputCls} />
               </Field>
-              <Field label="Permanent access token" hint={`${mask(wa.accessToken)}. Leave empty to keep it.`}>
+              <Field label="Access token (API key)" hint={`${mask(wa.accessToken)}. Leave empty to keep it.`}>
                 <input name="accessToken" type="password" autoComplete="off" className={inputCls} />
               </Field>
               <Field label="App secret" hint={`${mask(wa.appSecret)}. Leave empty to keep it.`}>
@@ -187,6 +234,12 @@ async function Whatsapp() {
                   <Field label="Renewal reminder">
                     <input name="t_reminder" defaultValue={wa.templates.reminder} placeholder="sfc_renewal" className={inputCls} />
                   </Field>
+                  <Field label="Balance reminder">
+                    <input name="t_due" defaultValue={wa.templates.due} placeholder="sfc_balance" className={inputCls} />
+                  </Field>
+                  <Field label="Diet or workout plan">
+                    <input name="t_plan" defaultValue={wa.templates.plan} placeholder="sfc_plan" className={inputCls} />
+                  </Field>
                   <Field label="Progress report">
                     <input name="t_report" defaultValue={wa.templates.report} placeholder="sfc_report" className={inputCls} />
                   </Field>
@@ -199,10 +252,6 @@ async function Whatsapp() {
                 </div>
               </fieldset>
 
-              <label className="flex min-h-11 items-center gap-3">
-                <input type="checkbox" name="enabled" defaultChecked={wa.enabled} className="h-5 w-5 accent-[#ffc72c]" />
-                Send WhatsApp messages automatically
-              </label>
               <label className="flex min-h-11 items-center gap-3">
                 <input type="checkbox" name="botEnabled" defaultChecked={wa.botEnabled} className="h-5 w-5 accent-[#ffc72c]" />
                 Chatbot auto-replies (menu, prices, timings)

@@ -39,7 +39,7 @@ async function Offers() {
     whatsappConfigured(),
     ...groups.map((g) => offerAudience(g).then((r) => r.length)),
   ]);
-  const email = emailConfigured();
+  const email = await emailConfigured();
   const count = (id: number, ...s: string[]) => stats.filter((x) => x.offerId === id && s.includes(x.status)).reduce((t, x) => t + x.n, 0);
 
   return (
@@ -48,7 +48,7 @@ async function Offers() {
       {(!wa || !email) && (
         <p className="mb-4 rounded-xl bg-amber-400/10 p-4 text-sm text-amber-200">
           {!wa && "WhatsApp is not connected, so WhatsApp messages wait in Messages for one-tap sending. "}
-          {!email && "Email is not connected, so emails wait until the Brevo keys are added."}
+          {!email && "Email is not connected, so emails wait until Gmail is connected in Settings."}
         </p>
       )}
       <div className="grid gap-4 xl:grid-cols-[1fr_1.2fr]">

@@ -305,7 +305,7 @@ for (const [i, p] of people.entries()) {
   );
   if (scenario === 6 || scenario === 7) {
     await q(
-      `INSERT INTO messages (member_id, channel, "to", template, subject, body, status, error, created_at) VALUES ($1,'email',$2,$3,$4,$5,'pending','Email sending is not connected yet (add Brevo keys).',$6)`,
+      `INSERT INTO messages (member_id, channel, "to", template, subject, body, status, error, created_at) VALUES ($1,'email',$2,$3,$4,$5,'pending','Email sending is not connected yet (Settings → Email connection).',$6)`,
       [m.id, email ?? `${slug}@example.com`, `reminder:demo:${m.id}`, "Your membership ends soon", `Hi ${p.name}, your membership ends this week. Renew at the front desk. (demo message)`, at(today, 8, 0)],
     );
   }

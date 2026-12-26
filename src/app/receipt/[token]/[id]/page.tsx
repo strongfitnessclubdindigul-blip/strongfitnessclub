@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { and, eq } from "drizzle-orm";
+import { and, eq, lte, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { getDb, schema } from "@/lib/db";
 import { getSettings } from "@/lib/admin/settings";
@@ -45,6 +45,16 @@ async function Receipt({ params }: { params: PageProps<"/receipt/[token]/[id]">[
   if (!row) notFound();
   const { p, m } = row;
   const ms = p.membershipId ? (await db.select().from(schema.memberships).where(eq(schema.memberships.id, p.membershipId)).limit(1))[0] : undefined;
+  // What was still unpaid on this plan right after this payment
+  const paidSoFar = ms
+    ? (
+        await db
+          .select({ t: sql<number>`coalesce(sum(coalesce(${schema.payments.base}, ${schema.payments.amount})), 0)`.mapWith(Number) })
+          .from(schema.payments)
+          .where(and(eq(schema.payments.membershipId, ms.id), eq(schema.payments.voided, false), lte(schema.payments.id, p.id)))
+      )[0].t
+    : 0;
+  const balance = ms && !p.voided ? Math.max(0, ms.price - paidSoFar) : 0;
   const s = await getSettings();
   const isTax = p.docType === "tax_invoice";
   const dec = { decimals: true };
@@ -137,6 +147,12 @@ async function Receipt({ params }: { params: PageProps<"/receipt/[token]/[id]">[
           </div>
         </dl>
         <p className="mt-3 text-sm text-[#444]">{rupeesInWords(p.amount)}</p>
+        {ms && balance > 0 && (
+          <p className="mt-3 rounded border border-[#ddd] px-3 py-2 text-sm">
+            Plan price {rupees(ms.price)}, paid so far {rupees(paidSoFar)}. <strong>Balance {rupees(balance)}</strong>
+            {ms.dueDate ? `, to be paid by ${fmtDate(ms.dueDate)}.` : "."}
+          </p>
+        )}
 
         <footer className="mt-8 border-t border-[#ddd] pt-4 text-xs text-[#555]">
           {p.docType === "bill_of_supply" && <p>Composition taxable person, not eligible to collect tax on supplies.</p>}

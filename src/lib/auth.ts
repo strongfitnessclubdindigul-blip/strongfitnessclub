@@ -89,8 +89,8 @@ export async function getUser(): Promise<SessionUser | null> {
     .where(and(eq(schema.sessions.id, sha256(token)), gt(schema.sessions.expiresAt, new Date())))
     .limit(1);
   const u = rows[0];
-  if (!u || !u.active) return null;
-  return { id: u.id, name: u.name, email: u.email, role: u.role, mustChangePassword: u.mustChangePassword };
+  if (!u || !u.active || u.role === "helper") return null;
+  return { id: u.id, name: u.name, email: u.email ?? "", role: u.role, mustChangePassword: u.mustChangePassword };
 }
 
 export async function requireUser(): Promise<SessionUser> {
@@ -122,6 +122,7 @@ export const can = {
   voidPayments: (r: Role) => r === "owner",
   editMembers: (r: Role) => r === "owner" || r === "staff",
   addMeasurements: (_r: Role) => true,
+  assignWorkouts: (r: Role) => r !== "helper",
   seeMessages: (r: Role) => r === "owner" || r === "staff",
   runFrontDesk: (r: Role) => r === "owner" || r === "staff", // attendance, enquiries, WhatsApp inbox
 };

@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { can, requireUser } from "@/lib/auth";
+import { openDues } from "@/lib/admin/dues";
+import { monthMoney, salaryOverview } from "@/lib/admin/expenses";
 import { dashboardData } from "@/lib/admin/queries";
-import { fmtDate, fmtTime, payModeLabel, rupees, statusClass, statusLabel, daysBetween } from "@/lib/admin/util";
+import { dueText, fmtDate, fmtMonth, fmtTime, payModeLabel, roleLabel, rupees, statusClass, statusLabel, daysBetween, isoDate } from "@/lib/admin/util";
 import { waLink } from "@/lib/admin/notify";
 import { dueEnquiries } from "@/lib/admin/bot";
 import { PageTitle } from "@/components/admin/PageTitle";
@@ -17,10 +19,18 @@ export default function DashboardPage() {
   );
 }
 
-function Stat({ label, value, sub, tone }: { label: string; value: string | number; sub?: string; tone?: "brand" }) {
+function Stat({ label, value, sub, tone, href }: { label: string; value: string | number; sub?: string; tone?: "brand"; href?: string }) {
   return (
-    <div className={`rounded-2xl border p-5 ${tone === "brand" ? "border-brand bg-brand text-ink" : "border-line bg-card"}`}>
-      <p className={`text-sm ${tone === "brand" ? "text-ink/75" : "text-muted"}`}>{label}</p>
+    <div className={`relative rounded-2xl border p-5 ${href ? "transition-colors hover:border-white/30" : ""} ${tone === "brand" ? "border-brand bg-brand text-ink" : "border-line bg-card"}`}>
+      <p className={`text-sm ${tone === "brand" ? "text-ink/75" : "text-muted"}`}>
+        {href ? (
+          <Link href={href} className="after:absolute after:inset-0">
+            {label}
+          </Link>
+        ) : (
+          label
+        )}
+      </p>
       <p className="mt-1 font-display text-3xl tabular-nums">{value}</p>
       {sub && <p className={`mt-1 text-sm ${tone === "brand" ? "text-ink/75" : "text-subtle"}`}>{sub}</p>}
     </div>
@@ -42,12 +52,20 @@ function Panel({ title, action, children }: { title: string; action?: React.Reac
 async function Dashboard() {
   const me = await requireUser();
   const desk = can.runFrontDesk(me.role);
-  const [d, enquiries] = await Promise.all([dashboardData(), desk ? dueEnquiries() : []]);
   const owner = can.seeSales(me.role);
   const handlesMoney = can.takePayments(me.role);
+  const [d, enquiries, dues, money, salaries] = await Promise.all([
+    dashboardData(),
+    desk ? dueEnquiries() : [],
+    handlesMoney ? openDues() : [],
+    owner ? monthMoney(isoDate().slice(0, 7)) : null,
+    owner ? salaryOverview() : [],
+  ]);
+  const dueTotal = dues.reduce((s, r) => s + r.due, 0);
+  const lateCount = dues.filter((r) => dueText(r.dueDate, d.today).late).length;
+  const toPay = salaries.filter((s) => s.toPay.length);
   const change = d.lastMonthToDate ? Math.round(((d.monthTotal - d.lastMonthToDate) / d.lastMonthToDate) * 100) : null;
   const maxMonth = Math.max(1, ...d.monthly.map((m) => m.total));
-  const roleName = { owner: "Owner", staff: "Staff", trainer: "Trainer" } as const;
 
   return (
     <>
@@ -67,11 +85,13 @@ async function Dashboard() {
         {handlesMoney && <Stat tone="brand" label="Collected today" value={rupees(d.todayTotal)} sub={`${d.todayCount} payment${d.todayCount === 1 ? "" : "s"}`} />}
         {owner && (
           <Stat
-            label="This month"
+            label="Income this month"
             value={rupees(d.monthTotal)}
             sub={change === null ? "No sales last month to compare" : `${change >= 0 ? "▲" : "▼"} ${Math.abs(change)}% vs same days last month`}
           />
         )}
+        {money && <Stat label="Spent this month" value={rupees(money.spent)} sub={`${rupees(money.left)} left after expenses`} href="/admin/expenses" />}
+        {handlesMoney && <Stat label="Balance to collect" value={rupees(dueTotal)} sub={dues.length ? `${dues.length} part payment${dues.length === 1 ? "" : "s"}${lateCount ? `, ${lateCount} late` : ""}` : "Everyone has paid in full"} href="/admin/payments/dues" />}
         <Stat label="Active members" value={d.activeCount} sub={`${d.totalMembers} on record`} />
         <Stat label="Expiring in 7 days" value={d.expiringSoon.length} sub={`${d.recentlyExpired.length} expired in last 30 days`} />
         <Stat label="New this month" value={d.newThisMonth} />
@@ -94,6 +114,32 @@ async function Dashboard() {
                     </a>
                   </li>
                 ))}
+              </ul>
+            </Panel>
+          )}
+          {dues.length > 0 && (
+            <Panel title="Balance to collect" action={<Link href="/admin/payments/dues" className="link text-sm">See all</Link>}>
+              <ul className="divide-y divide-line">
+                {dues.slice(0, 6).map((r) => {
+                  const when = dueText(r.dueDate, d.today);
+                  return (
+                    <li key={r.membershipId} className="flex items-center justify-between gap-3 py-3">
+                      <Link href={`/admin/members/${r.memberId}`} className="min-w-0 hover:text-brand">
+                        <span className="font-medium">{r.member.name}</span> <span className="text-sm text-subtle">{r.member.code}</span>
+                        <span className={`block text-sm ${when.late ? "text-red-300" : "text-amber-300"}`}>
+                          {when.text}
+                          {r.dueDate ? <span className="text-subtle"> · {fmtDate(r.dueDate)}</span> : null}
+                        </span>
+                      </Link>
+                      <span className="flex shrink-0 items-center gap-3 tabular-nums">
+                        {rupees(r.due)}
+                        <Link href={`/admin/payments/new?member=${r.memberId}`} className="btn btn-secondary !min-h-10 !px-3 text-sm">
+                          Collect
+                        </Link>
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             </Panel>
           )}
@@ -166,12 +212,34 @@ async function Dashboard() {
         </div>
 
         <div className="space-y-4">
+          {toPay.length > 0 && (
+            <Panel title="Salaries to pay" action={<Link href="/admin/staff" className="link text-sm">All staff</Link>}>
+              <ul className="divide-y divide-line text-sm">
+                {toPay.map((s) => {
+                  const oldest = s.toPay[s.toPay.length - 1];
+                  return (
+                    <li key={s.id}>
+                      <Link href={`/admin/staff/${s.id}`} className="flex min-h-12 items-center justify-between gap-3 py-2 hover:text-brand">
+                        <span>
+                          <span className="font-medium">{s.name}</span>
+                          <span className={`block ${oldest.state === "late" ? "text-red-300" : "text-amber-300"}`}>
+                            {s.toPay.length > 1 ? `${s.toPay.length} months` : fmtMonth(oldest.month)}, due {fmtDate(oldest.dueOn)}
+                          </span>
+                        </span>
+                        <span className="tabular-nums">{rupees(s.toPay.reduce((t, m) => t + m.left, 0))}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </Panel>
+          )}
           <Panel title="Team today">
             <ul className="divide-y divide-line">
               {d.staff.map((s) => (
                 <li key={s.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
                   <span className="min-w-0">
-                    <span className="font-medium">{s.name}</span> <span className="text-subtle">{roleName[s.role]}</span>
+                    <span className="font-medium">{s.name}</span> <span className="text-subtle">{roleLabel[s.role]}</span>
                   </span>
                   {s.arrived ? (
                     <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-emerald-300">

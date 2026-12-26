@@ -1,7 +1,7 @@
 import "server-only";
 import { eq } from "drizzle-orm";
 import { gym } from "@/data/gym";
-import { getDb, schema } from "../db";
+import { dbConfigured, getDb, schema } from "../db";
 
 /** Everything the owner can change in Admin → Settings. Stored as one JSON row. */
 export type BusinessSettings = {
@@ -22,6 +22,8 @@ export type BusinessSettings = {
   bankBranch: string;
   paymentQr: string; // uploaded QR image (data URL)
   reminderDays: number[]; // days before expiry (negative = after)
+  /** The one on/off switch for everything the app sends by itself (email + WhatsApp). */
+  autoSend: boolean;
   notify: {
     welcomeEmail: boolean;
     welcomeWhatsapp: boolean;
@@ -29,6 +31,7 @@ export type BusinessSettings = {
     receiptWhatsapp: boolean;
     measurementWhatsapp: boolean;
     reminders: boolean;
+    dues: boolean;
   };
 };
 
@@ -50,6 +53,7 @@ export const defaultSettings: BusinessSettings = {
   bankBranch: "",
   paymentQr: "",
   reminderDays: [7, 3, 1, 0, -3],
+  autoSend: true,
   notify: {
     welcomeEmail: true,
     welcomeWhatsapp: true,
@@ -57,6 +61,7 @@ export const defaultSettings: BusinessSettings = {
     receiptWhatsapp: true,
     measurementWhatsapp: true,
     reminders: true,
+    dues: true,
   },
 };
 
@@ -73,4 +78,29 @@ export async function saveSettings(value: BusinessSettings) {
     .insert(schema.settings)
     .values({ key: "business", value })
     .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
+}
+
+/**
+ * Sending from the gym's own Gmail. Google signs these messages itself, which is what keeps
+ * them out of spam. Saved in Admin → Settings; environment variables win when set. Works
+ * without a database too, so the website's enquiry form can always send.
+ */
+export type EmailSettings = { address: string; appPassword: string };
+
+export async function getEmail(): Promise<EmailSettings> {
+  let saved: Partial<EmailSettings> = {};
+  if (dbConfigured()) {
+    const db = await getDb();
+    const row = (await db.select().from(schema.settings).where(eq(schema.settings.key, "email")).limit(1))[0];
+    saved = (row?.value ?? {}) as Partial<EmailSettings>;
+  }
+  return {
+    address: process.env.GMAIL_ADDRESS || saved.address || gym.email,
+    appPassword: (process.env.GMAIL_APP_PASSWORD || saved.appPassword || "").replace(/\s/g, ""),
+  };
+}
+
+export async function saveEmail(value: EmailSettings) {
+  const db = await getDb();
+  await db.insert(schema.settings).values({ key: "email", value }).onConflictDoUpdate({ target: schema.settings.key, set: { value } });
 }

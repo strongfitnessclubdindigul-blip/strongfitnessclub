@@ -20,10 +20,10 @@ export async function saveWhatsapp(_: WaState, f: FormData): Promise<WaState> {
   if (!/^v\d+\.\d+$/.test(graphVersion)) return { error: "Graph API version looks like v23.0" };
   const next = {
     ...cur,
-    enabled: f.get("enabled") === "on",
     botEnabled: f.get("botEnabled") === "on",
     phoneNumberId,
     wabaId,
+    displayNumber: str(f, "displayNumber").slice(0, 25),
     // Leave the box empty to keep the saved value
     accessToken: token || cur.accessToken,
     appSecret: secret || cur.appSecret,
@@ -34,14 +34,15 @@ export async function saveWhatsapp(_: WaState, f: FormData): Promise<WaState> {
       reminder: str(f, "t_reminder"),
       report: str(f, "t_report"),
       offer: str(f, "t_offer"),
+      due: str(f, "t_due"),
+      plan: str(f, "t_plan"),
       language: str(f, "t_language") || "en",
     },
   };
-  if (next.enabled && (!next.phoneNumberId || !next.accessToken)) return { error: "Add the Phone number ID and access token before turning automatic sending on." };
   await saveWa(next);
-  await audit(me.id, "update", "settings", "whatsapp", { enabled: next.enabled, phoneNumberId });
+  await audit(me.id, "update", "settings", "whatsapp", { phoneNumberId });
   revalidatePath("/admin/settings/whatsapp");
-  return { ok: "WhatsApp settings saved." };
+  return { ok: next.phoneNumberId && next.accessToken ? "Saved. Now tap “Test connection”." : "Saved. Add the Phone number ID and access token to connect." };
 }
 
 export async function testWhatsapp(): Promise<WaState> {

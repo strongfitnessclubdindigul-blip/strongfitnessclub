@@ -81,6 +81,19 @@ export const statusClass: Record<MemberStatus, string> = {
   none: "bg-white/10 text-muted",
 };
 
+export const roleLabel = { owner: "Owner", staff: "Staff", trainer: "Trainer", helper: "Helper" } as const;
+
+/** How a promised balance stands today. */
+export function dueText(dueDate: string | null, todayIso: string) {
+  if (!dueDate) return { text: "No date set", late: false };
+  const n = daysBetween(todayIso, dueDate);
+  if (n < 0) return { text: `${-n} day${n === -1 ? "" : "s"} late`, late: true };
+  return { text: n === 0 ? "Due today" : `${n} day${n === 1 ? "" : "s"} left`, late: false };
+}
+
+/** "2026-12" → "Dec 2026" */
+export const fmtMonth = (m: string) => new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", month: "short", year: "numeric" }).format(new Date(`${m}-15T12:00:00Z`));
+
 export const payModeLabel = { cash: "Cash", upi: "UPI", card: "Card", bank: "Bank transfer" } as const;
 
 /** Indian-style amount in words for receipts: 11999 → "Eleven Thousand Nine Hundred Ninety Nine". */

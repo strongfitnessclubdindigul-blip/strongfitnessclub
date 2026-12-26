@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { requireRole } from "@/lib/auth";
+import { monthMoney } from "@/lib/admin/expenses";
 import { monthReport } from "@/lib/admin/reports";
 import { waLink } from "@/lib/admin/notify";
-import { fmtDate, isoDate, payModeLabel, rupees } from "@/lib/admin/util";
+import { dueText, fmtDate, isoDate, payModeLabel, roleLabel, rupees } from "@/lib/admin/util";
 import { PageTitle } from "@/components/admin/PageTitle";
 import { inputCls } from "@/components/admin/styles";
 
@@ -89,7 +90,7 @@ async function Reports({ searchParams }: { searchParams: PageProps<"/admin/repor
   const sp = await searchParams;
   const now = isoDate().slice(0, 7);
   const month = typeof sp.month === "string" && /^20\d{2}-(0[1-9]|1[0-2])$/.test(sp.month) && sp.month <= now ? sp.month : now;
-  const r = await monthReport(month);
+  const [r, money] = await Promise.all([monthReport(month), monthMoney(month)]);
   const visits = r.visitsByDay.reduce((s, d) => s + d.n, 0);
   const peak = Math.max(1, ...r.visitsByHour.map((h) => h.n));
   const dueTotal = r.dues.reduce((s, d) => s + d.due, 0);
@@ -117,9 +118,11 @@ async function Reports({ searchParams }: { searchParams: PageProps<"/admin/repor
         }
       />
 
-      <dl className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+      <dl className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
         {[
           ["Sales", rupees(r.total), `${r.count} payments`],
+          ["Spent", rupees(money.spent), "expenses and salaries"],
+          [money.left < 0 ? "Loss" : "Left after expenses", rupees(money.left), ""],
           ["New members", r.joined, ""],
           ["Renewed", r.ended ? `${Math.round((r.renewed / r.ended) * 100)}%` : "–", r.ended ? `${r.renewed} of ${r.ended} plans that ended` : "No plans ended"],
           ["Gym visits", visits, r.visitsByDay.length ? `about ${Math.round(visits / r.visitsByDay.length)} a day` : ""],
@@ -154,7 +157,7 @@ async function Reports({ searchParams }: { searchParams: PageProps<"/admin/repor
           )}
         </Box>
         <Box title="Team attendance" action={csv("team")}>
-          {r.team.length === 0 ? <p className="text-sm text-subtle">No staff yet.</p> : <Table head={["Name", "Role", "Days present", "Usual arrival"]} rows={r.team.map((t) => [t.name, t.role === "staff" ? "Staff" : "Trainer", t.days, clock(t.avgIn)])} />}
+          {r.team.length === 0 ? <p className="text-sm text-subtle">No staff yet.</p> : <Table head={["Name", "Role", "Days present", "Usual arrival"]} rows={r.team.map((t) => [t.name, roleLabel[t.role], t.days, clock(t.avgIn)])} />}
         </Box>
 
         <Box title="Busy hours" note="Members checking in, by hour." action={csv("attendance", "Download visits")}>
@@ -184,6 +187,7 @@ async function Reports({ searchParams }: { searchParams: PageProps<"/admin/repor
                   <li key={d.id} className="flex items-center justify-between gap-3 py-2.5">
                     <Link href={`/admin/members/${d.id}`} className="min-w-0 hover:text-brand">
                       <span className="font-medium">{d.name}</span> <span className="text-subtle">{d.code}</span>
+                      <span className={`block ${dueText(d.dueDate, isoDate()).late ? "text-red-300" : "text-subtle"}`}>{dueText(d.dueDate, isoDate()).text}</span>
                     </Link>
                     <span className="flex items-center gap-3">
                       <span className="tabular-nums">{rupees(d.due)}</span>

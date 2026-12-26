@@ -1,17 +1,14 @@
+import Link from "next/link";
 import { Suspense } from "react";
-import { asc } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { requireRole } from "@/lib/auth";
 import { getDb, schema } from "@/lib/db";
-import { fmtDateTime, isoDate, istStart } from "@/lib/admin/util";
-import { createStaff, resetStaffPassword, updateStaff } from "../../_actions/manage";
+import { salaryOverview } from "@/lib/admin/expenses";
+import { rateIn } from "@/lib/admin/salary";
+import { fmtDateTime, isoDate, roleLabel, rupees } from "@/lib/admin/util";
 import { PageTitle } from "@/components/admin/PageTitle";
-import { ActionForm } from "@/components/admin/ActionForm";
-import { Field } from "@/components/admin/ui";
-import { inputCls } from "@/components/admin/styles";
 
 export const metadata = { title: "Staff & trainers" };
-
-const roleName = { owner: "Owner", staff: "Staff", trainer: "Trainer" } as const;
 
 export default function StaffPage() {
   return (
@@ -21,107 +18,71 @@ export default function StaffPage() {
   );
 }
 
-function RoleSelect({ value }: { value?: string }) {
-  return (
-    <select name="role" defaultValue={value ?? "staff"} className={inputCls}>
-      <option value="staff">Staff: members, payments, messages</option>
-      <option value="trainer">Trainer: members and body checks</option>
-      <option value="owner">Owner: everything</option>
-    </select>
-  );
-}
-
 async function Staff() {
   const me = await requireRole("owner");
   const db = await getDb();
-  const people = await db.select().from(schema.users).orderBy(asc(schema.users.role), asc(schema.users.name));
-  const todayStart = istStart(isoDate());
+  const U = schema.users;
+  const E = schema.employees;
+  const [people, salaries] = await Promise.all([
+    db
+      .select({ id: U.id, name: U.name, role: U.role, phone: U.phone, active: U.active, lastLoginAt: U.lastLoginAt, jobTitle: E.jobTitle, photo: E.photo, rates: E.salaryRates })
+      .from(U)
+      .leftJoin(E, eq(E.userId, U.id))
+      .orderBy(asc(U.role), asc(U.name)),
+    salaryOverview(),
+  ]);
+  const month = isoDate().slice(0, 7);
+  const monthly = people.filter((p) => p.active).reduce((s, p) => s + rateIn(p.rates ?? [], month), 0);
+  const toPay = new Map(salaries.map((s) => [s.id, s.toPay.reduce((t, m) => t + m.left, 0)]));
+  const due = [...toPay.values()].reduce((s, v) => s + v, 0);
+  const list = [...people].sort((a, b) => Number(b.active) - Number(a.active));
 
   return (
     <>
-      <PageTitle title="Staff & trainers" sub="Create a login for each person. They sign in at /admin with their email." />
-
-      <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
-        <ul className="space-y-3">
-          {people.map((u) => {
-            const today = u.lastLoginAt && u.lastLoginAt >= todayStart;
-            return (
-              <li key={u.id}>
-                <details className="group rounded-2xl border border-line bg-card">
-                  <summary className="flex min-h-16 cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-5 py-3 [&::-webkit-details-marker]:hidden">
-                    <span className="min-w-0">
-                      <span className="font-semibold">{u.name}</span>
-                      {u.id === me.id && <span className="ml-2 text-xs text-subtle">(you)</span>}
-                      <span className="block text-sm text-subtle">
-                        {roleName[u.role]} · {u.email}
-                        {u.phone ? ` · ${u.phone}` : ""}
-                      </span>
-                    </span>
-                    <span className="flex items-center gap-2 text-sm">
-                      {!u.active ? (
-                        <span className="rounded-md bg-red-500/15 px-2 py-0.5 text-red-300">Disabled</span>
-                      ) : today ? (
-                        <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-emerald-300">Signed in today</span>
-                      ) : (
-                        <span className="rounded-md bg-white/10 px-2 py-0.5 text-muted">Last: {u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : "never"}</span>
-                      )}
-                      <span aria-hidden className="text-brand transition-transform group-open:rotate-45">
-                        +
-                      </span>
-                    </span>
-                  </summary>
-                  <div className="space-y-6 border-t border-line p-5">
-                    <ActionForm action={updateStaff.bind(null, u.id)} submitLabel="Save" resetOnSuccess={false}>
-                      <div className="grid gap-4 sm:grid-cols-2">
-                        <Field label="Name">
-                          <input name="name" defaultValue={u.name} className={inputCls} />
-                        </Field>
-                        <Field label="Mobile">
-                          <input name="phone" type="tel" defaultValue={u.phone ?? ""} className={inputCls} />
-                        </Field>
-                        <Field label="Role" className="sm:col-span-2">
-                          <RoleSelect value={u.role} />
-                        </Field>
-                      </div>
-                      <label className="flex min-h-11 items-center gap-3">
-                        <input type="checkbox" name="active" defaultChecked={u.active} className="h-5 w-5 accent-[#ffc72c]" />
-                        Account active (untick to block sign-in immediately)
-                      </label>
-                    </ActionForm>
-                    {u.id !== me.id && (
-                      <div className="border-t border-line pt-5">
-                        <p className="mb-3 text-sm text-muted">Forgot their password? Create a new temporary one.</p>
-                        <ActionForm action={resetStaffPassword.bind(null, u.id)} submitLabel="Reset password" pendingLabel="Resetting…" danger>
-                          {null}
-                        </ActionForm>
-                      </div>
-                    )}
-                  </div>
-                </details>
-              </li>
-            );
-          })}
-        </ul>
-
-        <section className="h-fit rounded-2xl border border-line bg-card p-5">
-          <h2 className="mb-4 font-semibold">Add a person</h2>
-          <ActionForm action={createStaff} submitLabel="Create login">
-            <Field label="Full name">
-              <input name="name" required className={inputCls} />
-            </Field>
-            <Field label="Email (used to sign in)">
-              <input name="email" type="email" required className={inputCls} />
-            </Field>
-            <Field label="Mobile">
-              <input name="phone" type="tel" inputMode="tel" className={inputCls} />
-            </Field>
-            <Field label="Role">
-              <RoleSelect />
-            </Field>
-            <p className="text-xs text-subtle">A temporary password is shown once after saving. They must change it at first sign-in.</p>
-          </ActionForm>
-        </section>
-      </div>
+      <PageTitle
+        title="Staff & trainers"
+        sub={`${people.filter((p) => p.active).length} working · ${rupees(monthly)} salary a month${due ? ` · ${rupees(due)} to pay now` : ""}`}
+        actions={
+          <Link href="/admin/staff/new" className="btn btn-primary">
+            + Add a person
+          </Link>
+        }
+      />
+      <ul className="grid gap-3 xl:grid-cols-2">
+        {list.map((u) => {
+          const rate = rateIn(u.rates ?? [], month);
+          const left = toPay.get(u.id) ?? 0;
+          return (
+            <li key={u.id}>
+              <Link href={`/admin/staff/${u.id}`} className="flex h-full items-center gap-4 rounded-2xl border border-line bg-card p-4 transition-colors hover:border-white/30">
+                <span className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-full bg-card-2 font-semibold text-brand">
+                  {u.photo ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- stored data URL
+                    <img src={u.photo} alt="" className="h-full w-full object-cover" />
+                  ) : (
+                    u.name.slice(0, 1).toUpperCase()
+                  )}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold">
+                    {u.name} {u.id === me.id && <span className="font-normal text-subtle">(you)</span>}
+                  </span>
+                  <span className="block text-sm text-muted">
+                    {roleLabel[u.role]}
+                    {u.jobTitle ? ` · ${u.jobTitle}` : ""}
+                    {u.phone ? ` · ${u.phone}` : ""}
+                  </span>
+                  <span className="block text-sm text-subtle">{!u.active ? "Not working now" : u.role === "helper" ? "No admin login" : `Last sign-in: ${u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : "never"}`}</span>
+                </span>
+                <span className="shrink-0 text-right text-sm tabular-nums">
+                  {rate > 0 && <span className="block">{rupees(rate)}</span>}
+                  {left > 0 && <span className="mt-1 block rounded-md bg-amber-400/15 px-2 py-0.5 text-amber-300">Pay {rupees(left)}</span>}
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
     </>
   );
 }

@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { ExtraField } from "@/lib/db/schema";
+import { addDays, endDateFor } from "@/lib/admin/util";
 import { Field } from "./ui";
 import { inputCls } from "./styles";
 
@@ -50,7 +52,7 @@ export function PhotoInput({
       <div className="grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-xl border border-line bg-ink text-xs text-subtle">
         {src ? (
           // eslint-disable-next-line @next/next/no-img-element -- local data URL preview
-          <img src={src} alt="Member photo preview" className="h-full w-full object-cover" />
+          <img src={src} alt="Photo preview" className="h-full w-full object-cover" />
         ) : (
           "No photo"
         )}
@@ -158,36 +160,93 @@ export type PlanOption = { id: number; name: string; months: number; price: numb
 
 export type TrainerOption = { id: number; name: string };
 
+/** Special price kept on the member and offered at every renewal. */
+export type FixedPrice = { planId: number; price: number; note: string | null };
+
+export const rs = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+
+/** Date for an unpaid balance, with quick "in 5 days" buttons. */
+export function BalanceDate({ name, today, label }: { name: string; today: string; label: string }) {
+  const [date, setDate] = useState("");
+  return (
+    <div className="sm:col-span-2">
+      <Field label={label}>
+        <input name={name} type="date" required min={today} value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
+      </Field>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {[5, 10, 15, 30].map((d) => {
+          const v = addDays(today, d);
+          return (
+            <button key={d} type="button" aria-pressed={date === v} onClick={() => setDate(v)} className="min-h-10 rounded-lg border border-line px-3 text-sm text-muted hover:text-paper aria-pressed:border-brand aria-pressed:text-brand">
+              {d} days
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export function ModeSelect({ name = "mode", value, onChange, defaultValue }: { name?: string; value?: string; onChange?: (v: string) => void; defaultValue?: string }) {
+  return (
+    <select name={name} value={value} defaultValue={value === undefined ? (defaultValue ?? "cash") : undefined} onChange={onChange && ((e) => onChange(e.target.value))} className={inputCls}>
+      <option value="cash">Cash</option>
+      <option value="upi">UPI</option>
+      <option value="card">Card</option>
+      <option value="bank">Bank transfer</option>
+    </select>
+  );
+}
+
 /**
  * Plan + payment fields. Used for the gym plan (prefix "") and for personal
  * training (prefix "pt_"), so both can be sold in the same form.
- * When the chosen plan is PT, a trainer must be picked.
+ * The price and the dates can be changed for one member, and a part payment asks
+ * when the balance will be paid.
  */
 export function PlanPaymentFields({
   plans,
   defaultStart,
-  ptStart,
+  today = defaultStart,
   optionalPlan = false,
   prefix = "",
   trainers = [],
   planLabel = "Plan",
+  fixed = null,
 }: {
   plans: PlanOption[];
   defaultStart: string;
-  /** PT usually starts now, even if the gym plan runs longer */
-  ptStart?: string;
+  today?: string;
   optionalPlan?: boolean;
   prefix?: string;
   trainers?: TrainerOption[];
   planLabel?: string;
+  fixed?: FixedPrice | null;
 }) {
   const n = (k: string) => `${prefix}${k}`;
-  const [planId, setPlanId] = useState<string>(optionalPlan ? "" : String(plans[0]?.id ?? ""));
-  const [discount, setDiscount] = useState("");
-  const plan = plans.find((p) => String(p.id) === planId);
-  const due = plan ? Math.max(0, plan.price / 100 - (Number(discount) || 0)) : 0;
-  const [paid, setPaid] = useState<string | null>(null);
+  const pt = prefix === "pt_";
+  const special = fixed && plans.some((p) => p.id === fixed.planId) ? fixed : null;
+  const priceOf = (id: string) => {
+    if (special && String(special.planId) === id) return String(special.price / 100);
+    const p = plans.find((x) => String(x.id) === id);
+    return p ? String(p.price / 100) : "";
+  };
+  const monthsOf = (id: string) => plans.find((x) => String(x.id) === id)?.months ?? 1;
+
+  const first = optionalPlan ? "" : String(special?.planId ?? plans[0]?.id ?? "custom");
+  const [planId, setPlanId] = useState(first);
+  const [start, setStart] = useState(defaultStart);
+  const [end, setEnd] = useState(endDateFor(defaultStart, monthsOf(first)));
+  const [price, setPrice] = useState(priceOf(first));
+  const [paid, setPaid] = useState<string | null>(null); // null = the full price
   const [mode, setMode] = useState("cash");
+
+  const plan = plans.find((p) => String(p.id) === planId);
+  const total = Number(price) || 0;
+  const received = paid === null ? total : Number(paid) || 0;
+  const left = Math.round((total - received) * 100) / 100;
+  const normal = plan ? plan.price / 100 : null;
+  const differs = normal !== null && price !== "" && total !== normal;
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -196,7 +255,10 @@ export function PlanPaymentFields({
           name={n("planId")}
           value={planId}
           onChange={(e) => {
-            setPlanId(e.target.value);
+            const id = e.target.value;
+            setPlanId(id);
+            setPrice(priceOf(id));
+            setEnd(endDateFor(start, monthsOf(id)));
             setPaid(null);
           }}
           className={inputCls}
@@ -204,14 +266,20 @@ export function PlanPaymentFields({
           {optionalPlan && <option value="">No plan now</option>}
           {plans.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.name} · ₹{(p.price / 100).toLocaleString("en-IN")} · {p.months} month{p.months > 1 ? "s" : ""}
+              {p.name} · {rs(p.price / 100)} · {p.months} month{p.months > 1 ? "s" : ""}
             </option>
           ))}
+          <option value="custom">Other: type my own plan</option>
         </select>
       </Field>
-      {plan && (
+      {planId && (
         <>
-          {plan.kind === "pt" && (
+          {planId === "custom" && (
+            <Field label="Plan name *" className="sm:col-span-2">
+              <input name={n("planName")} required maxLength={60} placeholder={pt ? "e.g. PT 10 sessions" : "e.g. Student monthly"} className={inputCls} />
+            </Field>
+          )}
+          {pt && (
             <Field label="Trainer *" className="sm:col-span-2" hint={trainers.length ? undefined : "No active trainers yet. Add one in Staff & trainers."}>
               <select name={n("trainerId")} required defaultValue="" className={inputCls}>
                 <option value="" disabled>
@@ -225,42 +293,168 @@ export function PlanPaymentFields({
               </select>
             </Field>
           )}
-          <Field label="Start date">
-            <input key={plan.kind} name={n("startDate")} type="date" defaultValue={plan.kind === "pt" ? (ptStart ?? defaultStart) : defaultStart} className={inputCls} />
-          </Field>
-          <Field label="Discount (₹)" hint="Leave empty for full price.">
+          <Field label="From">
             <input
-              name={n("discount")}
+              name={n("startDate")}
+              type="date"
+              required
+              value={start}
+              onChange={(e) => {
+                setStart(e.target.value);
+                if (e.target.value) setEnd(endDateFor(e.target.value, monthsOf(planId)));
+              }}
+              className={inputCls}
+            />
+          </Field>
+          <Field label="To">
+            <input name={n("endDate")} type="date" required min={start} value={end} onChange={(e) => setEnd(e.target.value)} className={inputCls} />
+          </Field>
+          <Field label="Price for this member (₹)" hint={normal === null ? undefined : differs ? `Normal price ${rs(normal)}.` : "Change it for a special price, e.g. students."}>
+            <input
+              name={n("price")}
               type="number"
               min={0}
-              step={1}
-              inputMode="numeric"
-              value={discount}
+              step="0.01"
+              inputMode="decimal"
+              required
+              value={price}
               onChange={(e) => {
-                setDiscount(e.target.value);
+                setPrice(e.target.value);
                 setPaid(null);
               }}
               className={inputCls}
             />
           </Field>
-          <Field label="Amount received now (₹)" hint={`Total ₹${due.toLocaleString("en-IN")}. Enter 0 if paying later.`}>
-            <input name={n("amountPaid")} type="number" min={0} step={1} inputMode="numeric" value={paid ?? String(due)} onChange={(e) => setPaid(e.target.value)} className={inputCls} />
+          <Field label="Amount received now (₹)" hint="Type less for a part payment, 0 if paying later.">
+            <input name={n("amountPaid")} type="number" min={0} max={total} step="0.01" inputMode="decimal" value={paid ?? price} onChange={(e) => setPaid(e.target.value)} className={inputCls} />
           </Field>
-          <Field label="Paid by">
-            <select name={n("mode")} value={mode} onChange={(e) => setMode(e.target.value)} className={inputCls}>
-              <option value="cash">Cash</option>
-              <option value="upi">UPI</option>
-              <option value="card">Card</option>
-              <option value="bank">Bank transfer</option>
-            </select>
-          </Field>
-          {mode !== "cash" && (
-            <Field label="Transaction / UPI reference" className="sm:col-span-2">
-              <input name={n("reference")} className={inputCls} placeholder="Optional" />
-            </Field>
+          {(differs || (special && String(special.planId) === planId)) && (
+            <div className="space-y-3 rounded-xl border border-line p-4 sm:col-span-2">
+              <Field label="Reason for the special price">
+                <input name={n("priceNote")} maxLength={100} defaultValue={special?.note ?? ""} placeholder="e.g. Student, trainer, family" className={inputCls} />
+              </Field>
+              {!pt && (
+                <label className="flex min-h-11 items-center gap-3 text-sm">
+                  <input type="hidden" name={n("fixedShown")} value="1" />
+                  <input type="checkbox" name={n("fixed")} defaultChecked={Boolean(special)} className="h-5 w-5 shrink-0 accent-[#ffc72c]" />
+                  Use {rs(total)} every time this member renews
+                </label>
+              )}
+            </div>
+          )}
+          <dl className="grid grid-cols-3 gap-2 rounded-xl bg-ink p-4 text-sm sm:col-span-2" aria-live="polite">
+            <div>
+              <dt className="text-subtle">Price</dt>
+              <dd className="font-semibold tabular-nums">{rs(total)}</dd>
+            </div>
+            <div>
+              <dt className="text-subtle">Received</dt>
+              <dd className="font-semibold tabular-nums">{rs(received)}</dd>
+            </div>
+            <div>
+              <dt className="text-subtle">Balance</dt>
+              <dd className={`font-semibold tabular-nums ${left > 0 ? "text-red-300" : left < 0 ? "text-amber-300" : "text-emerald-300"}`}>{left < 0 ? "More than the price" : rs(left)}</dd>
+            </div>
+          </dl>
+          {left > 0 && <BalanceDate name={n("dueDate")} today={today} label={`When will the balance of ${rs(left)} be paid? *`} />}
+          {received > 0 && (
+            <>
+              <Field label="Paid by">
+                <ModeSelect name={n("mode")} value={mode} onChange={setMode} />
+              </Field>
+              <Field label="Paid on">
+                <input name={n("paidOn")} type="date" max={today} defaultValue={today} className={inputCls} />
+              </Field>
+              {mode !== "cash" && (
+                <Field label="Transaction / UPI reference" className="sm:col-span-2">
+                  <input name={n("reference")} className={inputCls} placeholder="Optional" />
+                </Field>
+              )}
+            </>
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/** Pay what is pending on a plan, in full or in part, or record any other payment. */
+export function BalancePaymentFields({ plans, today }: { plans: { id: number; label: string; due: number }[]; today: string }) {
+  const [id, setId] = useState(String(plans[0]?.id ?? ""));
+  const plan = plans.find((p) => String(p.id) === id);
+  const [amount, setAmount] = useState(plan ? String(plan.due / 100) : "");
+  const [mode, setMode] = useState("cash");
+  const left = plan ? Math.round(plan.due - (Number(amount) || 0) * 100) / 100 : 0;
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <Field label="For" className="sm:col-span-2">
+        <select
+          name="membershipId"
+          value={id}
+          onChange={(e) => {
+            setId(e.target.value);
+            const p = plans.find((x) => String(x.id) === e.target.value);
+            setAmount(p ? String(p.due / 100) : "");
+          }}
+          className={inputCls}
+        >
+          {plans.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.label}: {rs(p.due / 100)} pending
+            </option>
+          ))}
+          <option value="">Something else</option>
+        </select>
+      </Field>
+      {!plan && (
+        <Field label="What is it for? *" className="sm:col-span-2">
+          <input name="description" required maxLength={200} placeholder="e.g. Locker fee" className={inputCls} />
+        </Field>
+      )}
+      <Field label="Amount received (₹)" hint={plan ? (left > 0 ? `${rs(left)} will still be pending.` : left < 0 ? "More than the balance." : "Pays the balance in full.") : undefined}>
+        <input name="amountPaid" type="number" min={1} max={plan ? plan.due / 100 : undefined} step="0.01" inputMode="decimal" required value={amount} onChange={(e) => setAmount(e.target.value)} className={inputCls} />
+      </Field>
+      <Field label="Paid on">
+        <input name="paidOn" type="date" max={today} defaultValue={today} className={inputCls} />
+      </Field>
+      <Field label="Paid by">
+        <ModeSelect value={mode} onChange={setMode} />
+      </Field>
+      <Field label="Reference">
+        <input name="reference" maxLength={100} placeholder="UPI / transaction ID (optional)" className={inputCls} />
+      </Field>
+      {left > 0 && <BalanceDate name="nextDueDate" today={today} label={`When will the other ${rs(left)} be paid? *`} />}
+    </div>
+  );
+}
+
+/** Details typed by hand: a label and a value per row. Read on the server with extraFrom(). */
+export function ExtraFields({ initial, hint = "e.g. Instagram, Occupation, Locker number" }: { initial?: ExtraField[] | null; hint?: string }) {
+  const [rows, setRows] = useState(() => (initial ?? []).map((r, i) => ({ ...r, key: i })));
+  return (
+    <div>
+      <p className="text-sm font-medium text-muted">More details</p>
+      <ul className="space-y-3">
+        {rows.map((r) => (
+          <li key={r.key} className="grid grid-cols-[1fr_1.4fr_auto] items-end gap-2">
+            <Field label="Name">
+              <input name="x_label" maxLength={60} defaultValue={r.label} className={inputCls} />
+            </Field>
+            <Field label="Detail">
+              <input name="x_value" maxLength={500} defaultValue={r.value} className={inputCls} />
+            </Field>
+            <button type="button" onClick={() => setRows(rows.filter((x) => x.key !== r.key))} className="min-h-12 px-2 text-sm text-subtle underline hover:text-paper">
+              Remove
+            </button>
+          </li>
+        ))}
+      </ul>
+      {rows.length < 20 && (
+        <button type="button" onClick={() => setRows([...rows, { label: "", value: "", key: (rows.at(-1)?.key ?? -1) + 1 }])} className="mt-2 inline-flex min-h-11 items-center font-semibold text-brand hover:underline">
+          + Add a field
+        </button>
+      )}
+      <p className="text-xs text-subtle">{hint}</p>
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { PlanPaymentFields, type PlanOption, type TrainerOption } from "./FormPa
 import { Field } from "./ui";
 import { inputCls } from "./styles";
 import { fmtDate } from "@/lib/admin/util";
-import { addPersonalTraining, changePtTrainer, deletePersonalTraining, stopPersonalTraining } from "@/app/admin/_actions/members";
+import { addPersonalTraining, changePtTrainer, deletePlan, stopPersonalTraining } from "@/app/admin/_actions/members";
 
 type PtRow = {
   id: number;
@@ -103,7 +103,7 @@ export function PtPanel({
                   <details className="mt-2">
                     <summary className="cursor-pointer text-xs text-subtle hover:text-paper">Added by mistake? Delete</summary>
                     <div className="mt-2">
-                      <ActionForm action={deletePersonalTraining.bind(null, r.id)} submitLabel="Delete this PT" danger>
+                      <ActionForm action={deletePlan.bind(null, r.id)} submitLabel="Delete this PT" danger>
                         <p className="text-sm text-subtle">Only possible when no payment is linked to it.</p>
                       </ActionForm>
                     </div>

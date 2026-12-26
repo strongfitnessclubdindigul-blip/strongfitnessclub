@@ -9,7 +9,6 @@ import { getDb, schema } from "../db";
  * server-side only and never sent back to the browser.
  */
 export type WaSettings = {
-  enabled: boolean; // master switch for automatic sending
   botEnabled: boolean; // auto-replies with the menu
   phoneNumberId: string;
   wabaId: string;
@@ -23,7 +22,7 @@ export type WaSettings = {
   lastTestOk: boolean | null;
   lastTestError: string | null;
   lastWebhookAt: string | null;
-  templates: { welcome: string; receipt: string; reminder: string; report: string; offer: string; language: string };
+  templates: { welcome: string; receipt: string; reminder: string; report: string; offer: string; due: string; plan: string; language: string };
 };
 
 /**
@@ -34,12 +33,13 @@ export const templateGuide = [
   { key: "welcome", label: "Welcome", name: "sfc_welcome", category: "Utility", body: "Hi {{1}}, welcome to Strong Fitness Club! Your Member ID is {{2}}. Plan: {{3}}. Your membership card: {{4}} . Please show it at the front desk." },
   { key: "receipt", label: "Payment receipt", name: "sfc_receipt", category: "Utility", body: "Hi {{1}}, we have received {{2}} for {{3}}. Your receipt: {{4}} . Thank you, Team Strong Fitness Club." },
   { key: "reminder", label: "Renewal reminder", name: "sfc_renewal", category: "Utility", body: "Hi {{1}}, your Strong Fitness Club {{2}} plan {{3}}. To renew, pay at the front desk or here: {{4}} . Your card: {{5}} . Thank you." },
+  { key: "due", label: "Balance reminder", name: "sfc_balance", category: "Utility", body: "Hi {{1}}, {{2}} is pending for your {{3}} plan at Strong Fitness Club ({{4}}). You can pay here: {{5}} . Thank you." },
+  { key: "plan", label: "Diet or workout plan", name: "sfc_plan", category: "Utility", body: "Hi {{1}}, your new {{2}} from Strong Fitness Club is ready. See it here: {{3}} . Ask your trainer if you have any doubt." },
   { key: "report", label: "Progress report", name: "sfc_report", category: "Utility", body: "Hi {{1}}, your body check on {{2}}: {{3}}. Keep going! Team Strong Fitness Club." },
   { key: "offer", label: "Offers", name: "sfc_offer", category: "Marketing", body: "Hi {{1}}, {{2}} Offer valid till {{3}}. Reply STOP if you don't want offers from Strong Fitness Club." },
 ] as const;
 
 export const defaultWa: WaSettings = {
-  enabled: false,
   botEnabled: true,
   phoneNumberId: "",
   wabaId: "",
@@ -53,7 +53,7 @@ export const defaultWa: WaSettings = {
   lastTestOk: null,
   lastTestError: null,
   lastWebhookAt: null,
-  templates: { welcome: "", receipt: "", reminder: "", report: "", offer: "", language: "en" },
+  templates: { welcome: "", receipt: "", reminder: "", report: "", offer: "", due: "", plan: "", language: "en" },
 };
 
 export async function getWa(): Promise<WaSettings> {
@@ -74,9 +74,6 @@ export async function saveWa(wa: WaSettings) {
   await db.insert(schema.settings).values({ key: "whatsapp", value: wa }).onConflictDoUpdate({ target: schema.settings.key, set: { value: wa } });
 }
 
-export const waReady = (wa: WaSettings) => Boolean(wa.enabled && wa.accessToken && wa.phoneNumberId);
-
-/** The bot and staff replies work even when automatic sending is off. */
 export const waConnected = (wa: WaSettings) => Boolean(wa.accessToken && wa.phoneNumberId);
 
 /** Records when Meta last called us, without rewriting the other settings. */

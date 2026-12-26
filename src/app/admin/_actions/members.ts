@@ -6,7 +6,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb, schema } from "@/lib/db";
 import { can, requireUser } from "@/lib/auth";
-import type { PayMode } from "@/lib/db/schema";
+import { extraFrom, isDate, isImage, isMode, money, str } from "@/lib/admin/form";
+import { memberBalances } from "@/lib/admin/dues";
 import { audit, nextNumber } from "@/lib/admin/records";
 import { getSettings } from "@/lib/admin/settings";
 import { createPayment } from "@/lib/admin/billing";
@@ -18,19 +19,12 @@ import { ageOn, endDateFor, fmtDate, isoDate, rupees, waNumber } from "@/lib/adm
 
 export type ActionState = { error?: string; ok?: string } | undefined;
 
-const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 const num = (f: FormData, k: string) => {
   const v = str(f, k);
   if (!v) return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 };
-const paise = (f: FormData, k: string) => {
-  const n = num(f, k);
-  return n == null ? 0 : Math.round(n * 100);
-};
-const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
-const MODES: PayMode[] = ["cash", "upi", "card", "bank"];
 const DATA_URL = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 
 function measurementFrom(f: FormData) {
@@ -48,22 +42,30 @@ function measurementFrom(f: FormData) {
 }
 
 /**
- * Plan purchase shared by "new member", "renew" and "add PT".
- * `p` is the field-name prefix: "" for the gym plan, "pt_" for personal training.
+ * Reads and checks the plan + payment fields shared by "new member", "renew", "add PT" and
+ * "manual payment" before anything is saved. `p` is the field-name prefix: "" or "pt_".
  */
-async function addPlan(memberId: number, f: FormData, userId: number, p = "") {
+async function readPlan(f: FormData, p = "") {
   const db = await getDb();
-  const planId = Number(str(f, `${p}planId`));
-  if (!planId) return null;
-  const plan = (await db.select().from(schema.plans).where(eq(schema.plans.id, planId)).limit(1))[0];
-  if (!plan) throw new Error("Plan not found.");
+  const choice = str(f, `${p}planId`);
+  if (!choice) return null;
+  const custom = choice === "custom";
+  const plan = custom ? null : (await db.select().from(schema.plans).where(eq(schema.plans.id, Number(choice) || 0)).limit(1))[0];
+  if (!custom && !plan) throw new Error("Plan not found.");
+  const kind = plan?.kind ?? (p === "pt_" ? ("pt" as const) : ("membership" as const));
+  const name = plan?.name ?? str(f, `${p}planName`).slice(0, 60);
+  if (name.length < 2) throw new Error("Type a name for the plan.");
   const start = str(f, `${p}startDate`) || isoDate();
   if (!isDate(start)) throw new Error("Pick a valid start date.");
-  const discount = Math.min(paise(f, `${p}discount`), plan.price);
-  const end = endDateFor(start, plan.months);
+  const end = str(f, `${p}endDate`) || endDateFor(start, plan?.months ?? 1);
+  if (!isDate(end) || end < start) throw new Error("The end date must be after the start date.");
+  const typed = money(f, `${p}price`);
+  if (Number.isNaN(typed)) throw new Error("Enter a valid price.");
+  if (custom && typed == null) throw new Error("Enter the price.");
+  const price = typed ?? plan!.price;
 
   let trainer: { id: number; name: string } | undefined;
-  if (plan.kind === "pt") {
+  if (kind === "pt") {
     const trainerId = Number(str(f, `${p}trainerId`));
     if (!trainerId) throw new Error("Choose the trainer for personal training.");
     trainer = (
@@ -76,34 +78,98 @@ async function addPlan(memberId: number, f: FormData, userId: number, p = "") {
     if (!trainer) throw new Error("That trainer was not found or is disabled.");
   }
 
+  const pay = readPayment(f, p);
+  const amount = pay?.amount ?? 0;
+  if (amount > price) throw new Error(`The amount received (${rupees(amount)}) is more than the price (${rupees(price)}).`);
+  const dueDate = str(f, `${p}dueDate`);
+  if (dueDate && !isDate(dueDate)) throw new Error("Pick a valid date for the balance.");
+  if (amount < price && !dueDate) throw new Error(`Choose the date when the balance of ${rupees(price - amount)} will be paid.`);
+
+  return {
+    name,
+    kind,
+    planId: plan?.id ?? null,
+    start,
+    end,
+    price,
+    discount: plan ? Math.max(0, plan.price - price) : 0,
+    note: str(f, `${p}priceNote`).slice(0, 100) || null,
+    /** true/false when the form offered "use this price every time", undefined otherwise */
+    fixed: plan && kind === "membership" && f.get(`${p}fixedShown`) ? f.get(`${p}fixed`) === "on" : undefined,
+    dueDate: amount < price ? dueDate : null,
+    trainer,
+    pay,
+    description: `${name}${trainer ? ` with ${trainer.name}` : " plan"}, ${fmtDate(start)} – ${fmtDate(end)}`,
+  };
+}
+type PlanInput = NonNullable<Awaited<ReturnType<typeof readPlan>>>;
+
+/** Amount, mode, reference and date of a payment; null when nothing was received. */
+function readPayment(f: FormData, p = "") {
+  const amount = money(f, `${p}amountPaid`);
+  if (Number.isNaN(amount)) throw new Error("Enter a valid amount received.");
+  if (!amount) return null;
+  const mode = str(f, `${p}mode`);
+  if (!isMode(mode)) throw new Error("Choose how the member paid.");
+  const paidOn = str(f, `${p}paidOn`);
+  if (paidOn && (!isDate(paidOn) || paidOn > isoDate())) throw new Error("The payment date can't be in the future.");
+  return { amount, mode, reference: str(f, `${p}reference`).slice(0, 100) || null, paidOn: paidOn || null, sendReceipt: f.get(`${p}noReceipt`) !== "on" };
+}
+
+/** Saves the plan and the money received for it. */
+async function sellPlan(memberId: number, x: PlanInput, userId: number) {
+  const db = await getDb();
   const [ms] = await db
     .insert(schema.memberships)
     .values({
       memberId,
-      planId: plan.id,
-      planName: plan.name,
-      kind: plan.kind,
-      startDate: start,
-      endDate: end,
-      price: plan.price - discount,
-      discount,
-      trainerId: trainer?.id ?? null,
+      planId: x.planId,
+      planName: x.name,
+      kind: x.kind,
+      startDate: x.start,
+      endDate: x.end,
+      price: x.price,
+      discount: x.discount,
+      priceNote: x.note,
+      dueDate: x.dueDate,
+      trainerId: x.trainer?.id ?? null,
       createdBy: userId,
     })
     .returning();
-  await audit(userId, "create", "membership", ms.id, { memberId, plan: plan.name, start, end, price: ms.price, trainer: trainer?.name });
-  const description = `${plan.name}${trainer ? ` with ${trainer.name}` : " plan"}, ${fmtDate(start)} – ${fmtDate(end)}`;
-  return { ms, plan, trainer, description };
+  await audit(userId, "create", "membership", ms.id, { memberId, plan: x.name, start: x.start, end: x.end, price: x.price, discount: x.discount, dueDate: x.dueDate, trainer: x.trainer?.name });
+  if (x.fixed !== undefined)
+    await db
+      .update(schema.members)
+      .set(x.fixed ? { fixedPrice: x.price, fixedPlanId: x.planId, fixedNote: x.note } : { fixedPrice: null, fixedPlanId: null, fixedNote: null })
+      .where(eq(schema.members.id, memberId));
+  const pay = x.pay ? await takePayment(memberId, ms.id, x.description, x.pay, userId, x.kind === "membership" ? x.end : undefined) : null;
+  return { ms, pay };
 }
 
-async function takePaymentIfAny(f: FormData, memberId: number, membershipId: number | null, description: string, userId: number, validTill?: string, p = "") {
-  const amount = paise(f, `${p}amountPaid`);
-  if (amount <= 0) return null;
-  const mode = str(f, `${p}mode`) as PayMode;
-  if (!MODES.includes(mode)) throw new Error("Choose how the member paid.");
-  const pay = await createPayment({ memberId, membershipId, amount, mode, reference: str(f, `${p}reference`) || null, description, userId, validTill });
-  await audit(userId, "create", "payment", pay.id, { memberId, amount, mode, docNo: pay.docNo });
+async function takePayment(memberId: number, membershipId: number | null, description: string, p: NonNullable<ReturnType<typeof readPayment>>, userId: number, validTill?: string) {
+  const pay = await createPayment({ memberId, membershipId, ...p, description, userId, validTill });
+  await audit(userId, "create", "payment", pay.id, { memberId, amount: p.amount, mode: p.mode, docNo: pay.docNo, ...(p.paidOn ? { paidOn: p.paidOn } : {}) });
   return pay;
+}
+
+/** "₹500 received, SFC/R/26-27/0001. Balance ₹999 by 5 Jan 2027." */
+const saleText = (x: PlanInput, docNo?: string) => {
+  const left = x.price - (x.pay?.amount ?? 0);
+  return `${docNo ? ` ${rupees(x.pay!.amount)} received, ${docNo}.` : ""}${left > 0 ? ` Balance ${rupees(left)} by ${fmtDate(x.dueDate)}.` : ""}`;
+};
+
+/** Contact and ID fields shared by "new member" and "edit member". */
+function moreDetails(f: FormData) {
+  const idPhoto = str(f, "idPhoto");
+  if (idPhoto && !isImage(idPhoto, 900_000)) throw new Error("The ID photo could not be read. Please take it again.");
+  return {
+    altPhone: str(f, "altPhone").slice(0, 30) || null,
+    emergency2Name: str(f, "emergency2Name").slice(0, 80) || null,
+    emergency2Phone: str(f, "emergency2Phone").slice(0, 30) || null,
+    idType: str(f, "idType").slice(0, 40) || null,
+    idPhoto: idPhoto || null,
+    extra: extraFrom(f),
+  };
 }
 
 export async function createMember(_: ActionState, f: FormData): Promise<ActionState> {
@@ -141,6 +207,10 @@ export async function createMember(_: ActionState, f: FormData): Promise<ActionS
 
   let memberId: number;
   try {
+    // Check everything first, so a mistake in the payment part never leaves a half-saved member
+    const planInput = await readPlan(f);
+    const ptInput = f.get("pt_enabled") === "on" ? await readPlan(f, "pt_") : null;
+    const more = moreDetails(f);
     const code = `SFC-${String(await nextNumber("member")).padStart(4, "0")}`;
     const [m] = await db
       .insert(schema.members)
@@ -154,6 +224,7 @@ export async function createMember(_: ActionState, f: FormData): Promise<ActionS
         address: str(f, "address") || null,
         emergencyName: str(f, "emergencyName") || null,
         emergencyPhone: str(f, "emergencyPhone") || null,
+        ...more,
         bloodGroup: str(f, "bloodGroup") || null,
         healthNotes: str(f, "healthNotes") || null,
         batch: str(f, "batch") || null,
@@ -178,22 +249,18 @@ export async function createMember(_: ActionState, f: FormData): Promise<ActionS
       .set({ status: "joined", memberId: m.id, wantsCall: false, updatedAt: new Date() })
       .where(and(eq(schema.enquiries.phone, localPhone(waNumber(phone)!)), ne(schema.enquiries.status, "joined")));
 
-    const planRes = await addPlan(m.id, f, me.id);
     const m1 = measurementFrom(f);
     if (Object.keys(m1).length) await db.insert(schema.measurements).values({ memberId: m.id, takenOn: today, ...m1, byUser: me.id });
-    if (planRes) await takePaymentIfAny(f, m.id, planRes.ms.id, planRes.description, me.id, planRes.ms.endDate);
-    if (f.get("pt_enabled") === "on") {
-      const ptRes = await addPlan(m.id, f, me.id, "pt_");
-      if (ptRes) await takePaymentIfAny(f, m.id, ptRes.ms.id, ptRes.description, me.id, undefined, "pt_");
-    }
+    if (planInput) await sellPlan(m.id, planInput, me.id);
+    if (ptInput) await sellPlan(m.id, ptInput, me.id);
 
     // Welcome: email + WhatsApp with Member ID and the membership card link
     const s = await getSettings();
     const t = templates.welcome({
       name: m.name,
       code,
-      plan: planRes?.plan.name,
-      validTill: planRes ? fmtDate(planRes.ms.endDate) : undefined,
+      plan: planInput?.name,
+      validTill: planInput ? fmtDate(planInput.end) : undefined,
       cardUrl: `${await baseUrl()}/card/${m.cardToken}`,
     });
     // New sign-ups get the welcome right away; members moved from the paper register only if ticked
@@ -220,6 +287,13 @@ export async function updateMember(memberId: number, _: ActionState, f: FormData
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "Enter a valid email address or leave it empty." };
   if (dob && !isDate(dob)) return { error: "Date of birth is not valid." };
   const photo = str(f, "photo");
+  if (photo && !isImage(photo, 400_000)) return { error: "The photo could not be read. Please take it again." };
+  let more;
+  try {
+    more = moreDetails(f);
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
   await db
     .update(schema.members)
     .set({
@@ -231,6 +305,7 @@ export async function updateMember(memberId: number, _: ActionState, f: FormData
       address: str(f, "address") || null,
       emergencyName: str(f, "emergencyName") || null,
       emergencyPhone: str(f, "emergencyPhone") || null,
+      ...more,
       bloodGroup: str(f, "bloodGroup") || null,
       healthNotes: str(f, "healthNotes") || null,
       batch: str(f, "batch") || null,
@@ -238,7 +313,7 @@ export async function updateMember(memberId: number, _: ActionState, f: FormData
       consentWhatsapp: f.get("consentWhatsapp") === "on",
       consentOffers: f.get("consentOffers") === "on",
       notes: str(f, "notes") || null,
-      ...(photo && DATA_URL.test(photo) && photo.length < 400_000 ? { photo } : {}),
+      photo: photo || null,
     })
     .where(eq(schema.members.id, memberId));
   await audit(me.id, "update", "member", memberId);
@@ -250,11 +325,11 @@ export async function renewMembership(memberId: number, _: ActionState, f: FormD
   const me = await requireUser();
   if (!can.takePayments(me.role)) return { error: "You don't have permission to sell plans." };
   try {
-    const planRes = await addPlan(memberId, f, me.id);
-    if (!planRes) return { error: "Choose a plan." };
-    const pay = await takePaymentIfAny(f, memberId, planRes.ms.id, planRes.description, me.id, planRes.plan.kind === "membership" ? planRes.ms.endDate : undefined);
-    revalidatePath(`/admin/members/${memberId}`);
-    return { ok: `${planRes.plan.name} added until ${fmtDate(planRes.ms.endDate)}.${pay ? ` ${rupees(pay.amount)} received, ${pay.docNo}.` : ""}` };
+    const x = await readPlan(f);
+    if (!x) return { error: "Choose a plan." };
+    const { pay } = await sellPlan(memberId, x, me.id);
+    revalidatePath("/admin", "layout");
+    return { ok: `${x.name} added until ${fmtDate(x.end)}.${saleText(x, pay?.docNo)}` };
   } catch (e) {
     return { error: (e as Error).message };
   }
@@ -266,15 +341,11 @@ export async function addPersonalTraining(memberId: number, _: ActionState, f: F
   const me = await requireUser();
   if (!can.takePayments(me.role)) return { error: "You don't have permission to add personal training." };
   try {
-    const db = await getDb();
-    const plan = (await db.select().from(schema.plans).where(eq(schema.plans.id, Number(str(f, "pt_planId")) || 0)).limit(1))[0];
-    if (!plan) return { error: "Choose a personal training plan." };
-    if (plan.kind !== "pt") return { error: "That plan is not a personal training plan." };
-    const res = await addPlan(memberId, f, me.id, "pt_");
-    if (!res) return { error: "Choose a personal training plan." };
-    const pay = await takePaymentIfAny(f, memberId, res.ms.id, res.description, me.id, undefined, "pt_");
-    revalidatePath(`/admin/members/${memberId}`);
-    return { ok: `Personal training with ${res.trainer?.name} added until ${fmtDate(res.ms.endDate)}.${pay ? ` ${rupees(pay.amount)} received, ${pay.docNo}.` : ""}` };
+    const x = await readPlan(f, "pt_");
+    if (!x || x.kind !== "pt") return { error: "Choose a personal training plan." };
+    const { pay } = await sellPlan(memberId, x, me.id);
+    revalidatePath("/admin", "layout");
+    return { ok: `Personal training with ${x.trainer?.name} added until ${fmtDate(x.end)}.${saleText(x, pay?.docNo)}` };
   } catch (e) {
     return { error: (e as Error).message };
   }
@@ -325,22 +396,49 @@ export async function stopPersonalTraining(membershipId: number, _: ActionState,
   return { ok: "Personal training stopped." };
 }
 
-/** Owner only: remove a PT entry added by mistake (only when no payment is attached). */
-export async function deletePersonalTraining(membershipId: number, _: ActionState): Promise<ActionState> {
+/** Correct a plan: anyone who takes payments can move the balance date; price and dates are for the owner. */
+export async function editPlan(membershipId: number, _: ActionState, f: FormData): Promise<ActionState> {
+  const me = await requireUser();
+  if (!can.takePayments(me.role)) return { error: "You don't have permission to change plans." };
+  const db = await getDb();
+  const cur = (await db.select().from(schema.memberships).where(eq(schema.memberships.id, membershipId)).limit(1))[0];
+  if (!cur) return { error: "Plan not found." };
+  const dueDate = str(f, "dueDate");
+  if (dueDate && !isDate(dueDate)) return { error: "Pick a valid date for the balance." };
+  const next: Partial<typeof schema.memberships.$inferInsert> = { dueDate: dueDate || null };
+  if (me.role === "owner") {
+    const start = str(f, "startDate");
+    const end = str(f, "endDate");
+    const price = money(f, "price");
+    if (!isDate(start) || !isDate(end) || end < start) return { error: "The end date must be after the start date." };
+    if (price == null || Number.isNaN(price)) return { error: "Enter a valid price." };
+    const paid = (await memberBalances(cur.memberId)).find((b) => b.membershipId === membershipId)?.paid ?? 0;
+    if (price < paid) return { error: `${rupees(paid)} is already paid for this plan, so the price can't be lower.` };
+    // Lowering the price is a discount; keep the original price visible
+    Object.assign(next, { startDate: start, endDate: end, price, discount: Math.max(0, cur.price + cur.discount - price), priceNote: str(f, "priceNote").slice(0, 100) || null });
+  }
+  await db.update(schema.memberships).set(next).where(eq(schema.memberships.id, membershipId));
+  await audit(me.id, "update", "membership", membershipId, { before: { price: cur.price, start: cur.startDate, end: cur.endDate, dueDate: cur.dueDate }, after: next });
+  revalidatePath("/admin", "layout");
+  return { ok: "Plan updated." };
+}
+
+/** Owner only: remove a gym plan or PT added by mistake (only when no payment is attached). */
+export async function deletePlan(membershipId: number, _: ActionState): Promise<ActionState> {
   const me = await requireUser();
   if (me.role !== "owner") return { error: "Only the owner can delete." };
   const db = await getDb();
-  const cur = (await db.select().from(schema.memberships).where(and(eq(schema.memberships.id, membershipId), eq(schema.memberships.kind, "pt"))).limit(1))[0];
-  if (!cur) return { error: "Personal training not found." };
+  const cur = (await db.select().from(schema.memberships).where(eq(schema.memberships.id, membershipId)).limit(1))[0];
+  if (!cur) return { error: "Plan not found." };
   const paid = await db
     .select({ id: schema.payments.id })
     .from(schema.payments)
     .where(and(eq(schema.payments.membershipId, membershipId), eq(schema.payments.voided, false)))
     .limit(1);
-  if (paid.length) return { error: "A payment is linked to this PT. Cancel that payment first, or use Stop instead." };
+  if (paid.length) return { error: "A payment is linked to this plan. Cancel that payment first." };
   await db.delete(schema.memberships).where(eq(schema.memberships.id, membershipId));
   await audit(me.id, "delete", "membership", membershipId, { memberId: cur.memberId, plan: cur.planName });
-  revalidatePath(`/admin/members/${cur.memberId}`);
+  revalidatePath("/admin", "layout");
   return { ok: "Deleted." };
 }
 
@@ -348,12 +446,21 @@ export async function recordPayment(memberId: number, _: ActionState, f: FormDat
   const me = await requireUser();
   if (!can.takePayments(me.role)) return { error: "You don't have permission to take payments." };
   const membershipId = Number(str(f, "membershipId")) || null;
-  const description = str(f, "description") || "Membership fee";
   try {
-    const pay = await takePaymentIfAny(f, memberId, membershipId, description, me.id);
-    if (!pay) return { error: "Enter the amount received." };
-    revalidatePath(`/admin/members/${memberId}`);
-    return { ok: `${rupees(pay.amount)} recorded, ${pay.docNo}. Receipt sent.` };
+    const input = readPayment(f);
+    if (!input) return { error: "Enter the amount received." };
+    const plan = membershipId ? (await memberBalances(memberId)).find((b) => b.membershipId === membershipId) : undefined;
+    if (membershipId && !plan) return { error: "Choose what the payment is for." };
+    if (plan && input.amount > plan.due) return { error: `Only ${rupees(plan.due)} is pending for ${plan.planName}.` };
+    const left = plan ? plan.due - input.amount : 0;
+    const nextDate = str(f, "nextDueDate");
+    if (nextDate && !isDate(nextDate)) return { error: "Pick a valid date for the rest." };
+    if (left > 0 && !nextDate) return { error: `${rupees(left)} is still left. Choose the date when it will be paid.` };
+    if (plan) await (await getDb()).update(schema.memberships).set({ dueDate: left > 0 ? nextDate : null }).where(eq(schema.memberships.id, plan.membershipId));
+    const description = str(f, "description").slice(0, 200) || (plan ? `${left > 0 ? "Part payment" : "Balance payment"} for ${plan.planName}, ${fmtDate(plan.startDate)} – ${fmtDate(plan.endDate)}` : "Other payment");
+    const pay = await takePayment(memberId, membershipId, description, input, me.id);
+    revalidatePath("/admin", "layout");
+    return { ok: `${rupees(pay.amount)} recorded, ${pay.docNo}.${left > 0 ? ` Balance ${rupees(left)} by ${fmtDate(nextDate)}.` : plan ? " Fully paid." : ""}` };
   } catch (e) {
     return { error: (e as Error).message };
   }
@@ -427,7 +534,7 @@ export async function saveDietPlan(memberId: number, _: ActionState, f: FormData
   await db.insert(schema.dietPlans).values({ memberId, title: title.slice(0, 80), body, byUser: me.id });
   await audit(me.id, "create", "diet_plan", memberId, { title });
   const send = f.get("send") === "on" && member.consentWhatsapp;
-  if (send) await queue({ memberId, channel: "whatsapp", to: member.phone, template: "diet", subject: title, body: `Hi ${member.name}, your diet plan from ${gym.name}:\n\n*${title}*\n${body}` });
+  if (send) await queue({ memberId, channel: "whatsapp", to: member.phone, template: "diet", subject: title, params: [member.name, "diet plan", `${await baseUrl()}/card/${member.cardToken}`], body: `Hi ${member.name}, your diet plan from ${gym.name}:\n\n*${title}*\n${body}` });
   revalidatePath(`/admin/members/${memberId}`);
   return { ok: send ? "Diet plan saved and added to WhatsApp messages." : "Diet plan saved." };
 }

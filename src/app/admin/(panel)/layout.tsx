@@ -36,6 +36,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
           { href: "/admin/offers", label: "Offers", icon: "flame" },
           { group: "Manage", href: "/admin/reports", label: "Reports", icon: "scale" },
           { href: "/admin/staff", label: "Staff & trainers", icon: "shield" },
+          { href: "/admin/expenses", label: "Inventory & expenses", icon: "clipboard" },
           { href: "/admin/plans", label: "Plans & prices", icon: "trophy" },
           { href: "/admin/settings", label: "Settings", icon: "bolt" },
           { href: "/admin/settings/whatsapp", label: "WhatsApp setup", icon: "whatsapp" },

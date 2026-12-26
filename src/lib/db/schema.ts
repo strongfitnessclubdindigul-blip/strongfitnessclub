@@ -8,7 +8,7 @@ import { boolean, date, integer, jsonb, pgTable, real, serial, text, timestamp }
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
-  email: text("email").notNull().unique(),
+  email: text("email").unique(), // empty for helpers, who have no admin login
   phone: text("phone"),
   role: text("role").$type<Role>().notNull(),
   passwordHash: text("password_hash").notNull(),
@@ -62,6 +62,15 @@ export const members = pgTable("members", {
   address: text("address"),
   emergencyName: text("emergency_name"),
   emergencyPhone: text("emergency_phone"),
+  altPhone: text("alt_phone"),
+  emergency2Name: text("emergency2_name"),
+  emergency2Phone: text("emergency2_phone"),
+  idType: text("id_type"),
+  idPhoto: text("id_photo"), // photo of the ID proof (JPEG data URL)
+  extra: jsonb("extra").$type<ExtraField[]>(), // details added by hand
+  fixedPrice: integer("fixed_price"), // paise: special price used at every renewal
+  fixedPlanId: integer("fixed_plan_id"), // … of this plan
+  fixedNote: text("fixed_note"), // e.g. "Student"
   bloodGroup: text("blood_group"),
   healthNotes: text("health_notes"),
   batch: text("batch"),
@@ -89,6 +98,8 @@ export const memberships = pgTable("memberships", {
   endDate: date("end_date").notNull(),
   price: integer("price").notNull(), // paise, after discount
   discount: integer("discount").notNull().default(0), // paise
+  dueDate: date("due_date"), // when the unpaid balance is promised
+  priceNote: text("price_note"), // why the price is special
   trainerId: integer("trainer_id"), // personal training: the assigned trainer
   stoppedAt: timestamp("stopped_at", { withTimezone: true }), // ended early (PT stopped)
   stopReason: text("stop_reason"),
@@ -102,6 +113,7 @@ export const payments = pgTable("payments", {
   memberId: integer("member_id").notNull(),
   membershipId: integer("membership_id"),
   amount: integer("amount").notNull(), // paise, total received
+  base: integer("base"), // paise that count towards the plan price (differs from amount only when GST is added on top)
   taxable: integer("taxable").notNull(),
   cgst: integer("cgst").notNull().default(0),
   sgst: integer("sgst").notNull().default(0),
@@ -235,6 +247,80 @@ export const dietPlans = pgTable("diet_plans", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Workout plan of a member. memberId empty = saved template. One entry per day: 7 (weekly) or 28 (monthly), Monday first. */
+export const workoutPlans = pgTable("workout_plans", {
+  id: serial("id").primaryKey(),
+  memberId: integer("member_id"),
+  title: text("title").notNull(),
+  level: text("level").$type<WorkoutLevel>().notNull(),
+  period: text("period").$type<WorkoutPeriod>().notNull(),
+  startDate: date("start_date").notNull(),
+  days: jsonb("days").$type<WorkoutDay[]>().notNull(),
+  notes: text("notes"),
+  byUser: integer("by_user"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Employment details, kept apart from the login (users) so salaries never travel with it. */
+export const employees = pgTable("employees", {
+  userId: integer("user_id").primaryKey(),
+  jobTitle: text("job_title"),
+  responsibilities: text("responsibilities"),
+  benefits: text("benefits"),
+  shift: text("shift"),
+  altPhone: text("alt_phone"),
+  address: text("address"),
+  emergencyName: text("emergency_name"),
+  emergencyPhone: text("emergency_phone"),
+  photo: text("photo"),
+  idPhoto: text("id_photo"),
+  joinedOn: date("joined_on"),
+  leftOn: date("left_on"),
+  salaryRates: jsonb("salary_rates").$type<SalaryRate[]>().notNull().default([]),
+  salaryDay: integer("salary_day"), // a month's salary is due on this day of the next month
+  payTo: text("pay_to"), // UPI or bank details for the salary
+  notes: text("notes"),
+  extra: jsonb("extra").$type<ExtraField[]>(),
+});
+
+export const salaryPayments = pgTable("salary_payments", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull(),
+  month: text("month").notNull(), // "2026-12": the month this money is for
+  kind: text("kind").$type<SalaryKind>().notNull(),
+  amount: integer("amount").notNull(), // paise
+  settles: boolean("settles").notNull().default(false), // nothing more to pay for the month (leave deducted)
+  paidOn: date("paid_on").notNull(),
+  mode: text("mode").$type<PayMode>().notNull(),
+  note: text("note"),
+  byUser: integer("by_user"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const expenseCategories = pgTable("expense_categories", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  active: boolean("active").notNull().default(true),
+  sort: integer("sort").notNull().default(0),
+});
+
+export const expenses = pgTable("expenses", {
+  id: serial("id").primaryKey(),
+  categoryId: integer("category_id").notNull(),
+  title: text("title"),
+  amount: integer("amount").notNull(), // paise
+  spentOn: date("spent_on").notNull(),
+  mode: text("mode").$type<PayMode>().notNull(),
+  paidTo: text("paid_to"),
+  billNo: text("bill_no"),
+  billPhoto: text("bill_photo"),
+  notes: text("notes"),
+  extra: jsonb("extra").$type<ExtraField[]>(),
+  byUser: integer("by_user"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const auditLog = pgTable("audit_log", {
   id: serial("id").primaryKey(),
   userId: integer("user_id"),
@@ -250,7 +336,14 @@ export const counters = pgTable("counters", {
   value: integer("value").notNull(),
 });
 
-export type Role = "owner" | "staff" | "trainer";
+/** "helper" = cleaner, security… on the staff list for salary and attendance, without an admin login. */
+export type Role = "owner" | "staff" | "trainer" | "helper";
+export type ExtraField = { label: string; value: string };
+export type WorkoutLevel = "basic" | "intermediate" | "advanced";
+export type WorkoutPeriod = "weekly" | "monthly";
+export type WorkoutDay = { muscles: string[]; work: string };
+export type SalaryRate = { from: string; amount: number }; // from "2026-12", paise per month
+export type SalaryKind = "salary" | "advance" | "bonus" | "incentive";
 export type AttendanceMethod = "scan" | "self" | "manual";
 export type EnquirySource = "whatsapp" | "walk-in" | "phone" | "instagram" | "website" | "other";
 export type EnquiryStatus = "new" | "contacted" | "visited" | "joined" | "closed";

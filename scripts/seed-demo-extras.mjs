@@ -1,6 +1,7 @@
 /**
  * Second part of the demo data (called by seed-demo.mjs): attendance, personal training
- * sheets, enquiries and diet plans for the demo members. Local database only.
+ * sheets, enquiries, diet and workout plans, part payments, salaries and expenses.
+ * Local database only.
  */
 const addDays = (iso, n) => {
   const d = new Date(`${iso}T12:00:00Z`);
@@ -17,9 +18,115 @@ export async function clearExtras(q) {
   await q(`DELETE FROM pt_sessions WHERE member_id = ANY($1)`, [ids]);
   await q(`DELETE FROM diet_plans WHERE member_id = ANY($1)`, [ids]);
   await q(`DELETE FROM enquiries WHERE notes LIKE '%[demo]'`);
+  if (!(await q(`SELECT to_regclass('public.expenses') AS t`)).rows[0].t) return;
+  const people = (await q(`SELECT user_id AS id FROM employees WHERE notes = '[demo]'`)).rows.map((r) => r.id);
+  await q(`DELETE FROM expenses WHERE notes = '[demo]'`);
+  await q(`DELETE FROM workout_plans WHERE member_id = ANY($1)`, [ids]);
+  await q(`DELETE FROM salary_payments WHERE user_id = ANY($1)`, [people]);
+  await q(`DELETE FROM attendance WHERE user_id = ANY($1)`, [people]);
+  await q(`DELETE FROM employees WHERE user_id = ANY($1)`, [people]);
+  await q(`DELETE FROM users WHERE id = ANY($1) AND role = 'helper'`, [people]);
+}
+
+const monthBack = (iso, n) => {
+  const [y, m] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1 - n, 1)).toISOString().slice(0, 7);
+};
+
+/** Part payments, special prices, workout plans, salaries and expenses. */
+async function addMoney(q) {
+  if (!(await q(`SELECT to_regclass('public.expenses') AS t`)).rows[0].t) {
+    console.log("Salaries, expenses and workout plans need the new tables. Run `npm run dev`, open /admin once, stop it and run this again.");
+    return;
+  }
+  if ((await q(`SELECT 1 FROM employees WHERE notes = '[demo]' LIMIT 1`)).rows.length) return;
+  const today = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
+  const members = (await q(`SELECT id FROM members WHERE notes = '[demo]' ORDER BY id`)).rows;
+  if (!members.length) return;
+
+  // A promised date for every unpaid balance: some late, some today, some coming
+  const owing = (
+    await q(
+      `SELECT ms.id FROM memberships ms JOIN members m ON m.id = ms.member_id AND m.notes = '[demo]'
+       WHERE ms.price > (SELECT coalesce(sum(amount), 0) FROM payments p WHERE p.membership_id = ms.id AND NOT p.voided) ORDER BY ms.id`,
+    )
+  ).rows;
+  const offsets = [-4, 5, 0, 10, 2, -9];
+  for (const [i, o] of owing.entries()) await q(`UPDATE memberships SET due_date = $2 WHERE id = $1`, [o.id, addDays(today, offsets[i % offsets.length])]);
+
+  const monthly = (await q(`SELECT id FROM plans WHERE kind = 'membership' AND active ORDER BY months, sort LIMIT 1`)).rows[0];
+  if (monthly) await q(`UPDATE members SET fixed_price = 100000, fixed_plan_id = $1, fixed_note = 'Student' WHERE id = ANY($2)`, [monthly.id, members.slice(0, 2).map((m) => m.id)]);
+
+  // Workout plans
+  const trainer = (await q(`SELECT id FROM users WHERE email LIKE '%@demo.local' AND role = 'trainer' ORDER BY id LIMIT 1`)).rows[0];
+  const day = (muscles, work) => ({ muscles, work });
+  const basic = [
+    day(["Chest", "Triceps"], "Machine chest press: 3 × 12\nTriceps pushdown: 3 × 12"),
+    day(["Back", "Biceps"], "Lat pulldown: 3 × 12\nSeated cable row: 3 × 12\nDumbbell curl: 3 × 12"),
+    day(["Cardio", "Core"], "Treadmill walk: 25 min\nPlank: 3 × 30 s"),
+    day(["Quads", "Glutes", "Calves"], "Leg press: 3 × 12\nBodyweight squat: 3 × 15\nCalf raise: 3 × 15"),
+    day(["Shoulders"], "Dumbbell shoulder press: 3 × 12\nLateral raise: 3 × 12"),
+    day(["Full body", "Mobility"], "Light circuit: 20 min\nStretching: 10 min"),
+    day([], ""),
+  ];
+  for (const [i, m] of members.slice(0, 6).entries()) {
+    const month = i % 2 === 1;
+    await q(`INSERT INTO workout_plans (member_id, title, level, period, start_date, days, notes, by_user) VALUES ($1,$2,$3,$4,$5,$6,'Warm up for 10 minutes every day',$7)`, [
+      m.id,
+      month ? "Muscle building" : "Beginner plan",
+      month ? "intermediate" : "basic",
+      month ? "monthly" : "weekly",
+      addDays(today, -10),
+      JSON.stringify(month ? [...basic, ...basic, ...basic, ...basic] : basic),
+      trainer?.id ?? null,
+    ]);
+  }
+
+  // Employees and salaries for the last four months; this month's last due one is still open for two people
+  await q(`INSERT INTO users (name, phone, role, password_hash, must_change_password, active) VALUES ('Selvi K', '0000000107', 'helper', '', false, true)`);
+  const team = (await q(`SELECT id, role FROM users WHERE (email LIKE '%@demo.local' AND role <> 'owner') OR (role = 'helper' AND phone = '0000000107' AND email IS NULL) ORDER BY id`)).rows;
+  const jobs = {
+    staff: ["Front desk", 1400000, "Admissions, payments, calls and enquiries", "9 AM – 6 PM"],
+    trainer: ["Floor trainer", 1600000, "Floor training, workout plans, machine safety", "5:30–10 AM, 4–9 PM"],
+    helper: ["Cleaning", 800000, "Floor, washrooms and machines, twice a day", "6–9 AM, 4–6 PM"],
+  };
+  const first = monthBack(today, 4);
+  for (const [i, u] of team.entries()) {
+    const [job, salary, work, shift] = jobs[u.role] ?? jobs.staff;
+    await q(
+      `INSERT INTO employees (user_id, job_title, responsibilities, benefits, shift, joined_on, salary_rates, salary_day, notes) VALUES ($1,$2,$3,'Weekly off, free gym membership',$4,$5,$6,5,'[demo]') ON CONFLICT DO NOTHING`,
+      [u.id, job, work, shift, addDays(today, -170), JSON.stringify([{ from: first, amount: salary }])],
+    );
+    for (let n = 4; n >= 1; n--) {
+      const m = monthBack(today, n);
+      const paidOn = `${monthBack(today, n - 1)}-05`;
+      if (paidOn > today || (n === 1 && i < 2)) continue;
+      await q(`INSERT INTO salary_payments (user_id, month, kind, amount, paid_on, mode) VALUES ($1,$2,'salary',$3,$4,'bank')`, [u.id, m, salary, paidOn]);
+      if (n === 2 && u.role === "trainer" && i % 2 === 0) await q(`INSERT INTO salary_payments (user_id, month, kind, amount, paid_on, mode, note) VALUES ($1,$2,'incentive',100000,$3,'cash','Most new clients')`, [u.id, m, paidOn]);
+    }
+  }
+
+  // Expenses for six months
+  const cats = (await q(`SELECT id, name FROM expense_categories WHERE active ORDER BY sort, id`)).rows;
+  const base = [420000, 60000, 99900, 180000, 250000, 120000];
+  let bills = 0;
+  for (let n = 5; n >= 0; n--)
+    for (const [i, c] of cats.entries()) {
+      if (i >= base.length && (i + n) % 4) continue;
+      const on = `${monthBack(today, n)}-${String(3 + ((i * 3) % 20)).padStart(2, "0")}`;
+      if (on > today || (n === 0 && i === 2)) continue;
+      await q(`INSERT INTO expenses (category_id, amount, spent_on, mode, notes) VALUES ($1,$2,$3,$4,'[demo]')`, [c.id, (base[i] ?? 350000) + n * 3500, on, i % 2 ? "upi" : "cash"]);
+      bills++;
+    }
+  console.log(`Added ${owing.length} balance dates, workout plans, ${team.length} employees with salaries and ${bills} expenses.`);
 }
 
 export async function addExtras(q) {
+  await addVisits(q);
+  await addMoney(q);
+}
+
+async function addVisits(q) {
   if (!(await q(`SELECT to_regclass('public.attendance') AS t`)).rows[0].t) {
     console.log("Attendance, PT sheets and enquiries need the new tables. Run `npm run dev`, open /admin once, stop it and run this again.");
     return;

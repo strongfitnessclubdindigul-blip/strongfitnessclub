@@ -3,7 +3,8 @@ import { getUser } from "@/lib/auth";
 import { getDb, schema } from "@/lib/db";
 import { audit } from "@/lib/admin/records";
 import { csvResponse } from "@/lib/admin/csv";
-import { duesList, monthRange } from "@/lib/admin/reports";
+import { openDues } from "@/lib/admin/dues";
+import { monthRange } from "@/lib/admin/reports";
 import { fmtDate, fmtTime, isoDate, statusFor, statusLabel } from "@/lib/admin/util";
 
 /** Owner-only downloads: ?type=members | dues | attendance | team (&month=YYYY-MM). */
@@ -23,7 +24,7 @@ export async function GET(req: Request) {
   if (type === "members") {
     const rows = await db
       .select({
-        m: { code: M.code, name: M.name, phone: M.phone, email: M.email, gender: M.gender, dob: M.dob, address: M.address, batch: M.batch, createdAt: M.createdAt },
+        m: { code: M.code, name: M.name, phone: M.phone, email: M.email, altPhone: M.altPhone, gender: M.gender, dob: M.dob, address: M.address, batch: M.batch, createdAt: M.createdAt, e1: M.emergencyName, e1p: M.emergencyPhone, e2: M.emergency2Name, e2p: M.emergency2Phone, extra: M.extra },
         endDate: sql<string | null>`(select max(ms.end_date)::text from memberships ms where ms.member_id = ${M.id} and ms.kind = 'membership')`,
       })
       .from(M)
@@ -31,13 +32,18 @@ export async function GET(req: Request) {
     await audit(me.id, "export", "member", undefined, { rows: rows.length });
     return csvResponse(
       `members-${today}.csv`,
-      ["Member ID", "Name", "Mobile", "Email", "Gender", "Date of birth", "Address", "Batch", "Joined", "Plan ends", "Status"],
-      rows.map(({ m, endDate }) => [m.code, m.name, m.phone, m.email, m.gender, m.dob, m.address, m.batch, fmtDate(m.createdAt), endDate, statusLabel[statusFor(endDate, today)]]),
+      ["Member ID", "Name", "Mobile", "Email", "Gender", "Date of birth", "Address", "Batch", "Joined", "Plan ends", "Status", "Other number", "Emergency 1", "Emergency 2", "More details"],
+      rows.map(({ m, endDate }) => [m.code, m.name, m.phone, m.email, m.gender, m.dob, m.address, m.batch, fmtDate(m.createdAt), endDate, statusLabel[statusFor(endDate, today)], m.altPhone, [m.e1, m.e1p].filter(Boolean).join(" "), [m.e2, m.e2p].filter(Boolean).join(" "), (m.extra ?? []).map((x) => `${x.label}: ${x.value}`).join("; ")]),
     );
   }
   if (type === "dues") {
-    const rows = await duesList();
-    return csvResponse(`balance-due-${today}.csv`, ["Member ID", "Name", "Mobile", "Balance due"], rows.map((r) => [r.code, r.name, r.phone, (r.due / 100).toFixed(2)]));
+    const rows = await openDues();
+    const rs = (n: number) => (n / 100).toFixed(2);
+    return csvResponse(
+      `balance-due-${today}.csv`,
+      ["Member ID", "Name", "Mobile", "Plan", "From", "To", "Price", "Paid", "Balance due", "Pay by"],
+      rows.map((r) => [r.member.code, r.member.name, r.member.phone, r.planName, r.startDate, r.endDate, rs(r.price), rs(r.paid), rs(r.due), r.dueDate]),
+    );
   }
   if (type === "attendance") {
     const rows = await db

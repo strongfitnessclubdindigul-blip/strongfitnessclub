@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { requireRole } from "@/lib/auth";
-import { getSettings } from "@/lib/admin/settings";
-import { emailConfigured, whatsappConfigured } from "@/lib/admin/notify";
-import { saveBusinessSettings } from "../../_actions/manage";
+import { getEmail, getSettings } from "@/lib/admin/settings";
+import { whatsappConfigured } from "@/lib/admin/notify";
+import { saveBusinessSettings, saveEmailConnection, testEmail } from "../../_actions/manage";
 import { PageTitle } from "@/components/admin/PageTitle";
+import { AutoSwitch } from "@/components/admin/AutoSwitch";
 import { ActionForm } from "@/components/admin/ActionForm";
 import { Field } from "@/components/admin/ui";
 import { inputCls } from "@/components/admin/styles";
@@ -43,12 +44,49 @@ function Toggle({ name, label, checked }: { name: string; label: string; checked
 async function Settings() {
   await requireRole("owner");
   const s = await getSettings();
-  const email = emailConfigured();
+  const mail = await getEmail();
+  const email = Boolean(mail.appPassword);
+  const fromEnv = Boolean(process.env.GMAIL_APP_PASSWORD);
   const wa = await whatsappConfigured();
 
   return (
     <div className="max-w-3xl">
       <PageTitle title="Settings" sub="Business details used on receipts, GST, payment details and automatic messages." />
+      <div className="mb-4 space-y-4">
+        <AutoSwitch on={s.autoSend} />
+        <section className="rounded-2xl border border-line bg-card p-5">
+          <h2 className="font-semibold">Email connection (Gmail)</h2>
+          <p className="mt-1 mb-4 text-sm text-subtle">Every email goes out from this Gmail, and enquiries from the website arrive in it.</p>
+          {fromEnv ? (
+            <p className="text-sm text-muted">{mail.address}: the app password is set on the server (Vercel) and is used from there.</p>
+          ) : (
+            <>
+              <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm text-muted">
+                <li>Sign in to this Gmail and open myaccount.google.com/security. Turn on 2-Step Verification.</li>
+                <li>Open myaccount.google.com/apppasswords, type a name such as “Gym website” and tap Create.</li>
+                <li>Paste the 16-letter password here. It is not the normal Gmail password.</li>
+              </ol>
+              <ActionForm action={saveEmailConnection} submitLabel="Save email connection" resetOnSuccess={false}>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Gmail address">
+                    <input name="address" type="email" required defaultValue={mail.address} className={inputCls} />
+                  </Field>
+                  <Field label="App password" hint={mail.appPassword ? "Saved. Leave empty to keep it." : "Not saved yet"}>
+                    <input name="appPassword" type="password" autoComplete="off" className={inputCls} />
+                  </Field>
+                </div>
+              </ActionForm>
+            </>
+          )}
+          {email && (
+            <div className="mt-3">
+              <ActionForm action={testEmail} submitLabel="Send me a test email" pendingLabel="Sending…" resetOnSuccess={false}>
+                {null}
+              </ActionForm>
+            </div>
+          )}
+        </section>
+      </div>
       <ActionForm action={saveBusinessSettings} submitLabel="Save settings" resetOnSuccess={false} className="space-y-4">
         <Group title="Business details" sub="Printed at the top of every receipt and invoice.">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -133,12 +171,12 @@ async function Settings() {
           </div>
         </Group>
 
-        <Group title="Automatic messages" sub="Turn each message on or off. Every message is also saved on the Messages page, even before email or WhatsApp is connected.">
+        <Group title="Automatic messages" sub="Which messages the switch above covers. Every message is also saved on the Messages page.">
           <p className={`mb-3 rounded-lg px-3 py-2 text-sm ${email ? "bg-emerald-500/10 text-emerald-300" : "bg-amber-400/10 text-amber-300"}`}>
-            Email: {email ? "connected (Brevo)" : "not connected yet. Messages wait in the outbox until Brevo keys are added."}
+            Email: {email ? "connected (Gmail)" : "not connected yet. Add the Gmail app password above."}
           </p>
           <p className={`mb-4 rounded-lg px-3 py-2 text-sm ${wa ? "bg-emerald-500/10 text-emerald-300" : "bg-amber-400/10 text-amber-300"}`}>
-            WhatsApp: {wa ? "connected, sending automatically" : "not connected yet. Staff send each message with one tap from the Messages page."}{" "}
+            WhatsApp: {wa ? "connected" : "not connected yet. Staff send each message with one tap from the Messages page."}{" "}
             <Link href="/admin/settings/whatsapp" className="font-semibold underline underline-offset-4">
               {wa ? "Manage" : "Connect WhatsApp"}
             </Link>
@@ -150,6 +188,7 @@ async function Settings() {
             <Toggle name="n_receiptWhatsapp" label="Receipt on WhatsApp" checked={s.notify.receiptWhatsapp} />
             <Toggle name="n_measurementWhatsapp" label="Body check report on WhatsApp" checked={s.notify.measurementWhatsapp} />
             <Toggle name="n_reminders" label="Renewal reminders" checked={s.notify.reminders} />
+            <Toggle name="n_dues" label="Balance reminders (part payments)" checked={s.notify.dues} />
           </div>
           <div className="mt-4">
             <Field label="Remind members this many days before expiry" hint="Comma separated. 0 = on the day, negative = after it ends. Example: 7, 3, 1, 0, -3">

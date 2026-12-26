@@ -6,6 +6,8 @@ import { and, desc, eq, gte, sql } from "drizzle-orm";
 import QRCode from "qrcode";
 import { connection } from "next/server";
 import { getDb, schema } from "@/lib/db";
+import { memberBalances } from "@/lib/admin/dues";
+import { dayNames, isRest, planDay } from "@/lib/admin/workout";
 import { getSettings } from "@/lib/admin/settings";
 import { fmtDate, fmtTime, isoDate, rupees, statusFor, statusLabel } from "@/lib/admin/util";
 import { gym, images } from "@/data/gym";
@@ -35,12 +37,19 @@ async function Card({ params }: { params: PageProps<"/card/[token]">["params"] }
   const m = (await db.select().from(schema.members).where(eq(schema.members.cardToken, token)).limit(1))[0];
   if (!m) notFound();
   const today = isoDate();
-  const [mships, visits, pays, s] = await Promise.all([
+  const [mships, visits, pays, s, bal, [workout], [diet]] = await Promise.all([
     db.select().from(schema.memberships).where(eq(schema.memberships.memberId, m.id)).orderBy(desc(schema.memberships.endDate)),
     db.select({ day: schema.attendance.day, inAt: schema.attendance.inAt }).from(schema.attendance).where(and(eq(schema.attendance.memberId, m.id), gte(schema.attendance.day, `${today.slice(0, 8)}01`))).orderBy(desc(schema.attendance.day)),
     db.select().from(schema.payments).where(and(eq(schema.payments.memberId, m.id), eq(schema.payments.voided, false))).orderBy(desc(schema.payments.paidAt)).limit(6),
     getSettings(),
+    memberBalances(m.id),
+    db.select().from(schema.workoutPlans).where(eq(schema.workoutPlans.memberId, m.id)).orderBy(desc(schema.workoutPlans.id)).limit(1),
+    db.select().from(schema.dietPlans).where(eq(schema.dietPlans.memberId, m.id)).orderBy(desc(schema.dietPlans.id)).limit(1),
   ]);
+  const unpaid = bal.filter((b) => b.due > 0);
+  const owed = unpaid.reduce((t, b) => t + b.due, 0);
+  const owedBy = unpaid.map((b) => b.dueDate).filter(Boolean).sort()[0];
+  const todayWork = workout ? workout.days[planDay(workout, today).index] : undefined;
   const latest = mships.find((x) => x.kind === "membership");
   const pt = mships.find((x) => x.kind === "pt" && !x.stoppedAt && x.startDate <= today && x.endDate >= today);
   const ptInfo = pt
@@ -102,14 +111,20 @@ async function Card({ params }: { params: PageProps<"/card/[token]">["params"] }
         </div>
       </article>
       <div className="mt-4 space-y-3 text-sm print:hidden">
-        {status !== "active" && (s.upiId || s.bankAccount || s.paymentQr) && (
+        {owed > 0 && (
+          <p className="rounded-2xl border border-amber-400/40 bg-amber-400/10 p-4 text-amber-200">
+            Balance to pay: <strong className="tabular-nums">{rupees(owed)}</strong>
+            {owedBy ? ` by ${fmtDate(owedBy)}` : ""}
+          </p>
+        )}
+        {(status !== "active" || owed > 0) && (s.upiId || s.bankAccount || s.paymentQr) && (
           <section className="rounded-2xl border border-brand/50 bg-card p-5">
-            <h2 className="font-semibold">Renew your plan</h2>
+            <h2 className="font-semibold">{status !== "active" ? "Renew your plan" : "Pay the balance"}</h2>
             <p className="mt-1 text-muted">Pay here, then send us the screenshot on WhatsApp ({gym.phone}).</p>
             {s.upiId && (
               <p className="mt-3">
                 UPI: <span className="font-semibold select-all">{s.upiId}</span>
-                <a href={`upi://pay?pa=${encodeURIComponent(s.upiId)}&pn=${encodeURIComponent(s.upiName || gym.name)}&cu=INR&tn=${encodeURIComponent(`${m.code} renewal`)}`} className="btn btn-primary mt-2 w-full sm:hidden">
+                <a href={`upi://pay?pa=${encodeURIComponent(s.upiId)}&pn=${encodeURIComponent(s.upiName || gym.name)}&cu=INR&tn=${encodeURIComponent(`${m.code} payment`)}`} className="btn btn-primary mt-2 w-full sm:hidden">
                   Open UPI app
                 </a>
               </p>
@@ -134,6 +149,42 @@ async function Card({ params }: { params: PageProps<"/card/[token]">["params"] }
             </p>
             {ptInfo?.next && <p className="mt-1">Next workout: {ptInfo.next}</p>}
           </section>
+        )}
+        {workout && (
+          <section className="rounded-2xl border border-line bg-card p-5">
+            <h2 className="font-semibold">Today&apos;s workout</h2>
+            {isRest(todayWork) ? (
+              <p className="mt-1 text-muted">Rest day. Recover well.</p>
+            ) : (
+              <>
+                {todayWork!.muscles.length > 0 && <p className="mt-1 font-medium text-brand">{todayWork!.muscles.join(", ")}</p>}
+                <p className="mt-1 whitespace-pre-wrap text-muted">{todayWork!.work}</p>
+              </>
+            )}
+            <details className="mt-3">
+              <summary className="min-h-10 cursor-pointer text-brand">{workout.title}: this week</summary>
+              <ul className="mt-2 divide-y divide-line">
+                {dayNames.map((d, i) => {
+                  const x = workout.days[planDay(workout, today).week * 7 + i];
+                  return (
+                    <li key={d} className="py-2">
+                      <p className="font-medium">
+                        {d} <span className="font-normal text-subtle">{isRest(x) ? "Rest" : x.muscles.join(", ")}</span>
+                      </p>
+                      {x?.work && <p className="whitespace-pre-wrap text-muted">{x.work}</p>}
+                    </li>
+                  );
+                })}
+              </ul>
+              {workout.notes && <p className="mt-2 text-muted">{workout.notes}</p>}
+            </details>
+          </section>
+        )}
+        {diet && (
+          <details className="rounded-2xl border border-line bg-card p-5">
+            <summary className="cursor-pointer font-semibold">{diet.title}</summary>
+            <p className="mt-2 whitespace-pre-wrap text-muted">{diet.body}</p>
+          </details>
         )}
         <section className="rounded-2xl border border-line bg-card p-5">
           <h2 className="font-semibold">Visits this month</h2>

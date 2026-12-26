@@ -4,59 +4,21 @@ import { and, eq, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/lib/db";
 import { hashPassword, requireRole, requireUser, tempPassword } from "@/lib/auth";
-import type { Role } from "@/lib/db/schema";
 import { audit } from "@/lib/admin/records";
-import { getSettings, saveSettings, type BusinessSettings } from "@/lib/admin/settings";
-import { deliver } from "@/lib/admin/notify";
+import { getEmail, getSettings, saveEmail, saveSettings, type BusinessSettings } from "@/lib/admin/settings";
+import { deliver, sendEmail } from "@/lib/admin/notify";
 
 export type ActionState = { error?: string; ok?: string; secret?: string } | undefined;
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
-const ROLES: Role[] = ["owner", "staff", "trainer"];
 
-/* ───────────────────────────── Staff & trainers (owner only) ───────────────────────────── */
-
-export async function createStaff(_: ActionState, f: FormData): Promise<ActionState> {
-  const me = await requireRole("owner");
-  const db = await getDb();
-  const name = str(f, "name");
-  const email = str(f, "email").toLowerCase();
-  const phone = str(f, "phone");
-  const role = str(f, "role") as Role;
-  if (name.length < 2) return { error: "Enter a name." };
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "Enter a valid email. It is used to sign in." };
-  if (!ROLES.includes(role)) return { error: "Choose a role." };
-  const exists = (await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email)).limit(1))[0];
-  if (exists) return { error: "Someone already uses this email." };
-  const pw = tempPassword();
-  const [u] = await db
-    .insert(schema.users)
-    .values({ name, email, phone: phone || null, role, passwordHash: await hashPassword(pw), mustChangePassword: true })
-    .returning({ id: schema.users.id });
-  await audit(me.id, "create", "user", u.id, { name, email, role });
-  revalidatePath("/admin/staff");
-  return { ok: `${name} can now sign in with ${email}.`, secret: pw };
-}
-
-export async function updateStaff(userId: number, _: ActionState, f: FormData): Promise<ActionState> {
-  const me = await requireRole("owner");
-  const db = await getDb();
-  const role = str(f, "role") as Role;
-  const active = f.get("active") === "on";
-  const name = str(f, "name");
-  const phone = str(f, "phone");
-  if (!ROLES.includes(role)) return { error: "Choose a role." };
-  if (userId === me.id && (!active || role !== "owner")) return { error: "You can't disable yourself or remove your own owner role." };
-  await db.update(schema.users).set({ role, active, ...(name ? { name } : {}), phone: phone || null }).where(eq(schema.users.id, userId));
-  if (!active) await db.delete(schema.sessions).where(eq(schema.sessions.userId, userId));
-  await audit(me.id, "update", "user", userId, { role, active });
-  revalidatePath("/admin/staff");
-  return { ok: "Saved." };
-}
+/* ───────────── Passwords (other staff actions are in ./staff.ts) ───────────── */
 
 export async function resetStaffPassword(userId: number, _: ActionState): Promise<ActionState> {
   const me = await requireRole("owner");
   const db = await getDb();
+  const person = (await db.select({ email: schema.users.email, role: schema.users.role }).from(schema.users).where(eq(schema.users.id, userId)).limit(1))[0];
+  if (!person?.email || person.role === "helper") return { error: "This person has no admin login." };
   const pw = tempPassword();
   await db.update(schema.users).set({ passwordHash: await hashPassword(pw), mustChangePassword: true }).where(eq(schema.users.id, userId));
   await db.delete(schema.sessions).where(eq(schema.sessions.userId, userId));
@@ -130,12 +92,50 @@ export async function saveBusinessSettings(_: ActionState, f: FormData): Promise
       receiptWhatsapp: f.get("n_receiptWhatsapp") === "on",
       measurementWhatsapp: f.get("n_measurementWhatsapp") === "on",
       reminders: f.get("n_reminders") === "on",
+      dues: f.get("n_dues") === "on",
     },
   };
   await saveSettings(next);
   await audit(me.id, "update", "settings", "business", { gstMode, reminderDays: next.reminderDays });
   revalidatePath("/admin/settings");
   return { ok: "Settings saved." };
+}
+
+/* ───────────── Auto messages and email connection (owner only) ───────────── */
+
+export async function setAutoSend(on: boolean) {
+  const me = await requireRole("owner");
+  await saveSettings({ ...(await getSettings()), autoSend: on === true });
+  await audit(me.id, "update", "settings", "auto_messages", { on: on === true });
+  revalidatePath("/admin", "layout");
+}
+
+export async function saveEmailConnection(_: ActionState, f: FormData): Promise<ActionState> {
+  const me = await requireRole("owner");
+  const address = str(f, "address").toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return { error: "Enter the gym's Gmail address." };
+  const cur = await getEmail();
+  const typed = str(f, "appPassword").replace(/\s/g, "");
+  if (typed && !/^[a-z]{16}$/i.test(typed)) return { error: "An app password has 16 letters. It is not the normal Gmail password." };
+  if (!typed && address !== cur.address) return { error: "Paste the app password of this Gmail account too." };
+  const appPassword = typed || cur.appPassword;
+  if (!appPassword) return { error: "Paste the Gmail app password." };
+  await saveEmail({ address, appPassword });
+  await audit(me.id, "update", "settings", "email", { address });
+  revalidatePath("/admin/settings");
+  return { ok: "Email connection saved. Send a test email to check it." };
+}
+
+export async function testEmail(): Promise<ActionState> {
+  const me = await requireRole("owner");
+  const cfg = await getEmail();
+  if (!cfg.appPassword) return { error: "Save the Gmail app password first." };
+  try {
+    await sendEmail(cfg, me.email, "Test email from your gym admin", "This is a test. Email sending works.");
+    return { ok: `Test email sent to ${me.email}.` };
+  } catch (e) {
+    return { error: String((e as Error).message).slice(0, 300) };
+  }
 }
 
 /* ───────────────────────────── Messages ───────────────────────────── */

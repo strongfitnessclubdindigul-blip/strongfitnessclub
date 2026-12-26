@@ -215,7 +215,8 @@ export async function sendOfferBatch(offerId: number, retry = false): Promise<{ 
     .where(and(eq(schema.messages.offerId, offerId), eq(schema.messages.status, "pending"), isNull(schema.messages.error)))
     .orderBy(asc(schema.messages.id))
     .limit(10);
-  await Promise.all(next.map((m) => deliver(m.id)));
+  // Three at a time: Gmail refuses many connections at once
+  for (let i = 0; i < next.length; i += 3) await Promise.all(next.slice(i, i + 3).map((m) => deliver(m.id)));
   const [{ left }] = await db
     .select({ left: sql<number>`count(*)::int` })
     .from(schema.messages)

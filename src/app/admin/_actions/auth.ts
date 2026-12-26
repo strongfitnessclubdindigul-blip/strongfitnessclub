@@ -53,7 +53,7 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   if (fails >= 5) return { error: "Too many wrong attempts. Try again in 15 minutes or ask the owner to reset your password." };
 
   const user = (await db.select().from(schema.users).where(eq(schema.users.email, email)).limit(1))[0];
-  const ok = user && user.active && (await verifyPassword(password, user.passwordHash));
+  const ok = user && user.active && user.role !== "helper" && (await verifyPassword(password, user.passwordHash));
   await db.insert(schema.loginLogs).values({ userId: user?.id ?? null, email, success: Boolean(ok), ip, userAgent });
   if (!ok) return { error: user && !user.active ? "This account is disabled. Contact the owner." : "Wrong email or password." };
 

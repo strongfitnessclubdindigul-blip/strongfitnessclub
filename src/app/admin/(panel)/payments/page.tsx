@@ -60,11 +60,19 @@ async function Payments({ searchParams }: { searchParams: PageProps<"/admin/paym
         title="Payments"
         sub={`${valid.length} payment${valid.length === 1 ? "" : "s"} · ${rupees(total)}${tax ? ` · GST ${rupees(tax, { decimals: true })}` : ""}`}
         actions={
-          can.seeSales(me.role) ? (
-            <a href={csvHref} className="btn btn-secondary">
-              Download Excel (CSV)
-            </a>
-          ) : undefined
+          <>
+            <Link href="/admin/payments/new" className="btn btn-primary">
+              + Add payment
+            </Link>
+            <Link href="/admin/payments/dues" className="btn btn-secondary">
+              Balance to collect
+            </Link>
+            {can.seeSales(me.role) && (
+              <a href={csvHref} className="btn btn-secondary">
+                Download Excel (CSV)
+              </a>
+            )}
+          </>
         }
       />
 

@@ -1,23 +1,23 @@
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { getSettings } from "@/lib/admin/settings";
-import { baseUrl, queue } from "@/lib/admin/notify";
-import { addDays, fmtDate, isoDate, rupees } from "@/lib/admin/util";
+import { openDues } from "@/lib/admin/dues";
+import { baseUrl, queue, templates } from "@/lib/admin/notify";
+import { addDays, daysBetween, fmtDate, isoDate, rupees } from "@/lib/admin/util";
 import { gym } from "@/data/gym";
 
 /**
  * Daily renewal reminders. Vercel Cron calls this once a day (see vercel.json) with
  * `Authorization: Bearer $CRON_SECRET`. For every "days before expiry" value in
  * Settings, members whose latest gym plan ends on that day get a reminder by email
- * and WhatsApp. Each reminder is sent once (tracked in the messages table).
+ * and WhatsApp. Members with an unpaid balance are reminded around the promised date.
+ * Each reminder is sent once (tracked in the messages table).
  */
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
   if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`) return new Response("Unauthorized", { status: 401 });
 
   const s = await getSettings();
-  if (!s.notify.reminders) return Response.json({ skipped: "Reminders are turned off in Settings." });
-
   const db = await getDb();
   const today = isoDate();
   const all = await db.select().from(schema.memberships).where(eq(schema.memberships.kind, "membership"));
@@ -30,11 +30,11 @@ export async function GET(req: Request) {
   const pay = [
     s.upiId ? `UPI: ${s.upiId}${s.upiName ? ` (${s.upiName})` : ""}` : null,
     s.bankAccount ? `Bank: ${s.bankName} A/c ${s.bankAccount}, IFSC ${s.bankIfsc}` : null,
-  ].filter(Boolean);
+  ].filter((x): x is string => Boolean(x));
   const site = await baseUrl();
 
   let queued = 0;
-  for (const d of s.reminderDays) {
+  for (const d of s.notify.reminders ? s.reminderDays : []) {
     const target = addDays(today, d);
     for (const ms of latest.values()) {
       if (ms.endDate !== target) continue;
@@ -48,7 +48,7 @@ export async function GET(req: Request) {
         `Hi ${m.name},`,
         ``,
         `Your ${gym.name} membership (${m.code}, ${ms.planName}) ${when}.`,
-        cheapest ? `Renew from ${rupees(cheapest.price)} at the front desk, or pay online and send us the screenshot:` : `Renew at the front desk or pay online:`,
+        m.fixedPrice != null ? `Your renewal price is ${rupees(m.fixedPrice)}. Pay at the front desk, or online and send us the screenshot:` : cheapest ? `Renew from ${rupees(cheapest.price)} at the front desk, or pay online and send us the screenshot:` : `Renew at the front desk or pay online:`,
         ...pay,
         ``,
         `Your card: ${site}/card/${m.cardToken}`,
@@ -61,5 +61,27 @@ export async function GET(req: Request) {
       queued++;
     }
   }
-  return Response.json({ date: today, membersReminded: queued });
+
+  // Unpaid balances: the day before the promised date, on the day, and 3 and 7 days late
+  let dues = 0;
+  if (s.notify.dues)
+    for (const b of await openDues()) {
+      if (!b.dueDate) continue;
+      const left = daysBetween(today, b.dueDate);
+      if (![1, 0, -3, -7].includes(left)) continue;
+      const key = `due:${b.membershipId}:${b.dueDate}:${left}`;
+      if ((await db.select({ id: schema.messages.id }).from(schema.messages).where(eq(schema.messages.template, key)).limit(1)).length) continue;
+      const t = templates.due({
+        name: b.member.name,
+        amount: rupees(b.due),
+        plan: b.planName,
+        when: left > 0 ? `due on ${fmtDate(b.dueDate)}` : left === 0 ? "due today" : `was due on ${fmtDate(b.dueDate)}`,
+        pay,
+        cardUrl: `${site}/card/${b.member.cardToken}`,
+      });
+      if (b.member.email) await queue({ memberId: b.memberId, channel: "email", to: b.member.email, template: key, ...t });
+      if (b.member.consentWhatsapp) await queue({ memberId: b.memberId, channel: "whatsapp", to: b.member.phone, template: key, ...t });
+      dues++;
+    }
+  return Response.json({ date: today, membersReminded: queued, balancesReminded: dues });
 }

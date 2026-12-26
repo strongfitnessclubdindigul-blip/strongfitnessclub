@@ -6,12 +6,11 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { images } from "@/data/gym";
 import { logout } from "@/app/admin/_actions/auth";
+import { roleLabel } from "@/lib/admin/util";
 import { Icon } from "../Icon";
 
 /** `group` starts a new titled section of the menu. */
 export type NavItem = { href: string; label: string; icon: string; group?: string };
-
-const roleLabel = { owner: "Owner", staff: "Staff", trainer: "Trainer" } as const;
 
 /** Sidebar on laptops / landscape tablets, top bar + slide-down menu on phones and portrait tablets. */
 export function AdminShell({ user, nav, children }: { user: { name: string; role: keyof typeof roleLabel }; nav: NavItem[]; children: React.ReactNode }) {

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { sendEnquiry } from "@/app/enquiry-action";
 import { gym, plans, programs, whatsappLink } from "@/data/gym";
 import { Icon } from "../Icon";
 import { SectionHeading } from "../SectionHeading";
@@ -22,7 +23,8 @@ function Field({ label, error, children, className = "" }: { label: string; erro
 
 export function Contact() {
   const [errors, setErrors] = useState<Errors>({});
-  const [sent, setSent] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pending, start] = useTransition();
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -42,7 +44,7 @@ export function Contact() {
     setErrors(next);
     if (Object.keys(next).length) return;
 
-    // Until the admin backend is ready, enquiries are sent to the gym's WhatsApp.
+    // Typed into WhatsApp only if the enquiry can't be sent from here
     const text = [
       "New enquiry from website",
       `Name: ${name}`,
@@ -54,9 +56,12 @@ export function Contact() {
     ]
       .filter(Boolean)
       .join("\n");
-    window.open(whatsappLink(text), "_blank", "noopener,noreferrer");
-    setSent(true);
-    form.reset();
+    setResult(null);
+    start(async () => {
+      const ok = await sendEnquiry({ name, phone, email, interest, timing, message, website: String(data.get("sfc_leave_empty") ?? "") }).catch(() => false);
+      setResult({ ok, text });
+      if (ok) form.reset();
+    });
   }
 
   const info = [
@@ -151,21 +156,29 @@ export function Contact() {
             <Field label="Message" className="sm:col-span-2">
               <textarea name="message" rows={3} placeholder="Tell us your goal" className={`${input} resize-none`} />
             </Field>
+            {/* Hidden from people; only spam robots fill it */}
+            <input name="sfc_leave_empty" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" />
             <div className="sm:col-span-2">
-              <button type="submit" className="btn btn-primary w-full sm:w-auto">
-                Send on WhatsApp <Icon name="arrow" className="h-5 w-5" />
+              <button type="submit" disabled={pending} className="btn btn-primary w-full sm:w-auto">
+                {pending ? "Sending…" : "Send enquiry"} <Icon name="arrow" className="h-5 w-5" />
               </button>
               <p className="mt-3 text-sm text-subtle">
-                Opens WhatsApp with your details filled in.{" "}
+                We use your details only to reply to you.{" "}
                 <a href="/privacy" className="underline underline-offset-4 hover:text-paper">
                   Privacy
                 </a>
               </p>
-              {sent && (
-                <p role="status" className="mt-2 text-sm text-brand">
-                  Thanks! Tap “Send” in WhatsApp to finish.
-                </p>
-              )}
+              <div role="status">
+                {result?.ok && <p className="mt-2 text-sm text-brand">Thank you! We have received your enquiry and will contact you soon.</p>}
+                {result && !result.ok && (
+                  <p className="mt-2 text-sm text-red-400">
+                    Your enquiry could not be sent from here.{" "}
+                    <a href={whatsappLink(result.text)} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand underline underline-offset-4">
+                      Send it on WhatsApp
+                    </a>
+                  </p>
+                )}
+              </div>
             </div>
           </form>
         </div>

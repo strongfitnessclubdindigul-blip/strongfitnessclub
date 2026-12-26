@@ -5,7 +5,8 @@ import type { DocType, PayMode } from "../db/schema";
 import { getSettings, type BusinessSettings } from "./settings";
 import { fyLabel, nextNumber } from "./records";
 import { baseUrl, queue, templates } from "./notify";
-import { fmtDate, payModeLabel, rupees } from "./util";
+import { memberBalances } from "./dues";
+import { fmtDate, isoDate, payModeLabel, rupees } from "./util";
 
 /** Which document the gym issues, from the GST mode in Settings. */
 export function docTypeFor(s: BusinessSettings): DocType {
@@ -44,12 +45,14 @@ export async function createPayment(p: {
   description: string;
   userId: number;
   validTill?: string | null;
+  paidOn?: string | null; // YYYY-MM-DD for a payment entered later
+  sendReceipt?: boolean;
 }) {
   const db = await getDb();
   const s = await getSettings();
   const docType = docTypeFor(s);
   const tax = splitTax(p.amount, s);
-  const now = new Date();
+  const now = p.paidOn && p.paidOn !== isoDate() ? new Date(`${p.paidOn}T12:00:00+05:30`) : new Date();
   const fy = fyLabel(now);
   const seq = await nextNumber(`doc:${docType}:${fy}`);
   const prefix = { receipt: "R", tax_invoice: "INV", bill_of_supply: "BOS" }[docType];
@@ -61,6 +64,7 @@ export async function createPayment(p: {
       memberId: p.memberId,
       membershipId: p.membershipId ?? null,
       amount: tax.total,
+      base: p.membershipId ? p.amount : 0, // a locker fee must not pay off a plan
       taxable: tax.taxable,
       cgst: tax.cgst,
       sgst: tax.sgst,
@@ -76,7 +80,9 @@ export async function createPayment(p: {
 
   // Receipt to the member (email + WhatsApp, per Settings)
   const m = (await db.select().from(schema.members).where(eq(schema.members.id, p.memberId)).limit(1))[0];
-  if (m) {
+  if (m && p.sendReceipt !== false) {
+    const owed = (await memberBalances(m.id)).filter((b) => b.due > 0);
+    const next = owed.map((b) => b.dueDate).filter(Boolean).sort()[0];
     const url = `${await baseUrl()}/receipt/${m.cardToken}/${pay.id}`;
     const t = templates.receipt({
       name: m.name,
@@ -86,6 +92,7 @@ export async function createPayment(p: {
       description: p.description,
       mode: payModeLabel[p.mode],
       validTill: p.validTill ? fmtDate(p.validTill) : undefined,
+      balance: owed.length ? `${rupees(owed.reduce((t, b) => t + b.due, 0))}${next ? ` by ${fmtDate(next)}` : ""}` : undefined,
       receiptUrl: url,
     });
     if (s.notify.receiptEmail && m.email) await queue({ memberId: m.id, channel: "email", to: m.email, template: "receipt", ...t });

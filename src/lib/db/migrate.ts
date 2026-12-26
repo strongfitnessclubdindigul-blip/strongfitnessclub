@@ -225,6 +225,88 @@ export const migrationSql = [
   `CREATE INDEX IF NOT EXISTS measurements_member_idx ON measurements (member_id, taken_on)`,
   `CREATE INDEX IF NOT EXISTS login_logs_at_idx ON login_logs (at)`,
   `CREATE INDEX IF NOT EXISTS sessions_user_idx ON sessions (user_id)`,
+  // v5: part payments, special prices, workout plans, employee details, salaries, expenses
+  `ALTER TABLE users ALTER COLUMN email DROP NOT NULL`,
+  `ALTER TABLE members ADD COLUMN IF NOT EXISTS alt_phone text, ADD COLUMN IF NOT EXISTS emergency2_name text, ADD COLUMN IF NOT EXISTS emergency2_phone text, ADD COLUMN IF NOT EXISTS id_type text, ADD COLUMN IF NOT EXISTS id_photo text, ADD COLUMN IF NOT EXISTS extra jsonb, ADD COLUMN IF NOT EXISTS fixed_price integer, ADD COLUMN IF NOT EXISTS fixed_plan_id integer, ADD COLUMN IF NOT EXISTS fixed_note text`,
+  `ALTER TABLE memberships ADD COLUMN IF NOT EXISTS due_date date, ADD COLUMN IF NOT EXISTS price_note text`,
+  `ALTER TABLE payments ADD COLUMN IF NOT EXISTS base integer`,
+  `CREATE TABLE IF NOT EXISTS workout_plans (
+    id serial PRIMARY KEY,
+    member_id integer,
+    title text NOT NULL,
+    level text NOT NULL,
+    period text NOT NULL,
+    start_date date NOT NULL,
+    days jsonb NOT NULL,
+    notes text,
+    by_user integer,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS workout_plans_member_idx ON workout_plans (member_id)`,
+  `CREATE TABLE IF NOT EXISTS employees (
+    user_id integer PRIMARY KEY,
+    job_title text,
+    responsibilities text,
+    benefits text,
+    shift text,
+    alt_phone text,
+    address text,
+    emergency_name text,
+    emergency_phone text,
+    photo text,
+    id_photo text,
+    joined_on date,
+    left_on date,
+    salary_rates jsonb NOT NULL DEFAULT '[]',
+    salary_day integer,
+    pay_to text,
+    notes text,
+    extra jsonb
+  )`,
+  `CREATE TABLE IF NOT EXISTS salary_payments (
+    id serial PRIMARY KEY,
+    user_id integer NOT NULL,
+    month text NOT NULL,
+    kind text NOT NULL,
+    amount integer NOT NULL,
+    settles boolean NOT NULL DEFAULT false,
+    paid_on date NOT NULL,
+    mode text NOT NULL,
+    note text,
+    by_user integer,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS salary_payments_user_idx ON salary_payments (user_id, month)`,
+  `CREATE TABLE IF NOT EXISTS expense_categories (
+    id serial PRIMARY KEY,
+    name text NOT NULL UNIQUE,
+    active boolean NOT NULL DEFAULT true,
+    sort integer NOT NULL DEFAULT 0
+  )`,
+  `CREATE TABLE IF NOT EXISTS expenses (
+    id serial PRIMARY KEY,
+    category_id integer NOT NULL,
+    title text,
+    amount integer NOT NULL,
+    spent_on date NOT NULL,
+    mode text NOT NULL,
+    paid_to text,
+    bill_no text,
+    bill_photo text,
+    notes text,
+    extra jsonb,
+    by_user integer,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS expenses_spent_idx ON expenses (spent_on)`,
+  // Default expense types – only when the table is empty; the owner can rename and add
+  `INSERT INTO expense_categories (name, sort)
+   SELECT * FROM (VALUES
+     ('Electricity', 1), ('Water', 2), ('Internet', 3), ('Cleaning / maid', 4), ('Equipment service', 5),
+     ('Maintenance', 6), ('New equipment', 7), ('Rent', 8), ('Supplies', 9), ('Advertising', 10), ('Other', 11)
+   ) AS v(name, sort)
+   WHERE NOT EXISTS (SELECT 1 FROM expense_categories)`,
   // Default plans (same prices as the website) – only when the table is empty
   `INSERT INTO plans (name, kind, months, price, sort)
    SELECT * FROM (VALUES

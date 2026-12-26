@@ -3,7 +3,8 @@
 import { startTransition, useActionState, useState } from "react";
 import { Field, FormMessage } from "./ui";
 import { inputCls } from "./styles";
-import { MeasurementFields, OptionalPtFields, PhotoInput, PlanPaymentFields, Section, SignaturePad, type PlanOption, type TrainerOption } from "./FormParts";
+import type { ExtraField } from "@/lib/db/schema";
+import { ExtraFields, MeasurementFields, OptionalPtFields, PhotoInput, PlanPaymentFields, Section, SignaturePad, type PlanOption, type TrainerOption } from "./FormParts";
 
 type Action = (state: { error?: string; ok?: string } | undefined, f: FormData) => Promise<{ error?: string; ok?: string } | undefined>;
 
@@ -16,6 +17,12 @@ export type MemberDefaults = {
   address?: string | null;
   emergencyName?: string | null;
   emergencyPhone?: string | null;
+  altPhone?: string | null;
+  emergency2Name?: string | null;
+  emergency2Phone?: string | null;
+  idType?: string | null;
+  idPhoto?: string | null;
+  extra?: ExtraField[] | null;
   bloodGroup?: string | null;
   healthNotes?: string | null;
   batch?: string | null;
@@ -84,7 +91,10 @@ export function MemberForm({
           <Field label="Mobile / WhatsApp *">
             <input name="phone" type="tel" inputMode="tel" required defaultValue={defaults.phone} placeholder="98xxxxxxxx" className={inputCls} />
           </Field>
-          <Field label="Email" hint="Welcome email and receipts go here.">
+          <Field label="Other number">
+            <input name="altPhone" type="tel" inputMode="tel" maxLength={30} defaultValue={defaults.altPhone ?? ""} className={inputCls} />
+          </Field>
+          <Field label="Email" hint="Welcome email and receipts go here." className="sm:col-span-2">
             <input name="email" type="email" defaultValue={defaults.email ?? ""} className={inputCls} />
           </Field>
           <Field label="Gender">
@@ -101,7 +111,7 @@ export function MemberForm({
           <Field label="Address" className="sm:col-span-2">
             <textarea name="address" rows={2} defaultValue={defaults.address ?? ""} className={`${inputCls} resize-none`} />
           </Field>
-          <Field label="Batch">
+          <Field label="Gym time (batch)">
             <select name="batch" defaultValue={defaults.batch ?? ""} className={inputCls}>
               <option value="">Select</option>
               {batches.map((b) => (
@@ -117,22 +127,45 @@ export function MemberForm({
               ))}
             </select>
           </Field>
-          <Field label="Emergency contact name">
+          <Field label="Emergency contact 1: name">
             <input name="emergencyName" defaultValue={defaults.emergencyName ?? ""} className={inputCls} />
           </Field>
-          <Field label="Emergency contact number">
+          <Field label="Emergency contact 1: number">
             <input name="emergencyPhone" type="tel" inputMode="tel" defaultValue={defaults.emergencyPhone ?? ""} className={inputCls} />
+          </Field>
+          <Field label="Emergency contact 2: name">
+            <input name="emergency2Name" maxLength={80} defaultValue={defaults.emergency2Name ?? ""} className={inputCls} />
+          </Field>
+          <Field label="Emergency contact 2: number">
+            <input name="emergency2Phone" type="tel" inputMode="tel" maxLength={30} defaultValue={defaults.emergency2Phone ?? ""} className={inputCls} />
           </Field>
           {minor && (
             <Field label="Parent / guardian name *" hint="Required for members under 18." className="sm:col-span-2">
               <input name="guardianName" required defaultValue={defaults.guardianName ?? ""} className={inputCls} />
             </Field>
           )}
-          <div className="sm:col-span-2">
-            <span className="text-sm font-medium text-muted">Photo</span>
+          <div>
+            <span className="text-sm font-medium text-muted">Member photo</span>
             <div className="mt-2">
               <PhotoInput initial={defaults.photo} />
             </div>
+          </div>
+          <div>
+            <Field label="ID proof">
+              <select name="idType" defaultValue={defaults.idType ?? ""} className={inputCls}>
+                <option value="">Not collected</option>
+                {["Aadhaar", "Driving licence", "Voter ID", "Passport", "Student ID", "Other"].map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </Field>
+            <div className="mt-3">
+              <PhotoInput name="idPhoto" initial={defaults.idPhoto} size={1200} quality={0.7} label="Photo of the ID" />
+            </div>
+            <p className="mt-2 text-xs text-subtle">For Aadhaar, cover the first 8 digits before taking the photo.</p>
+          </div>
+          <div className="sm:col-span-2">
+            <ExtraFields initial={defaults.extra} />
           </div>
         </div>
       </Section>
@@ -147,7 +180,7 @@ export function MemberForm({
         <>
           <Section title="Membership & payment">
             {planHint && <p className="mb-4 rounded-lg bg-brand-soft px-3 py-2 text-sm text-brand">From the paper form: {planHint}</p>}
-            <PlanPaymentFields plans={plans.filter((p) => p.kind === "membership")} defaultStart={startDefault ?? today} optionalPlan />
+            <PlanPaymentFields plans={plans.filter((p) => p.kind === "membership")} defaultStart={startDefault ?? today} today={today} optionalPlan />
           </Section>
 
           <Section title="Personal training (optional)" defaultOpen={false}>
