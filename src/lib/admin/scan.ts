@@ -2,8 +2,8 @@ import "server-only";
 
 /**
  * Reads a photographed paper admission form / register entry (front + back) and
- * returns the fields it can find. Uses Google Gemini (free tier) when
- * GEMINI_API_KEY is set. Staff always check the result before saving.
+ * returns the fields it can find. Uses Groq (free tier) when
+ * GROQ_API_KEY is set. Staff always check the result before saving.
  */
 export type ScannedFields = Partial<{
   name: string;
@@ -27,7 +27,7 @@ export type ScannedFields = Partial<{
   notes: string;
 }>;
 
-export const scanConfigured = () => Boolean(process.env.GEMINI_API_KEY);
+export const scanConfigured = () => Boolean(process.env.GROQ_API_KEY);
 
 const PROMPT = `You are reading photos of a handwritten or printed gym admission form / register entry from an Indian gym (Strong Fitness Club, Dindigul). There may be a front and a back photo of the same person's record.
 Extract the member's details and return ONLY a JSON object with these keys (omit a key or use null when it is not written or you can't read it; never guess):
@@ -38,24 +38,31 @@ amountPaid (number in rupees), paymentMode ("cash" | "upi" | "card" | "bank"), w
 Dates on Indian forms are written day/month/year. Write Tamil words in English letters. Return JSON only.`;
 
 export async function scanPaperForm(images: string[]): Promise<ScannedFields> {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) throw new Error("Form reading isn't set up yet. Add a free GEMINI_API_KEY, or type the details from the photos.");
-  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
-  const parts: object[] = [{ text: PROMPT }];
-  for (const img of images) {
-    const m = img.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
-    if (m) parts.push({ inline_data: { mime_type: m[1], data: m[2] } });
-  }
-  if (parts.length < 2) throw new Error("Add at least one photo.");
+  const key = process.env.GROQ_API_KEY;
+  if (!key) throw new Error("Form reading isn't set up yet. Add a free GROQ_API_KEY, or type the details from the photos.");
+  const photos = images.filter((img) => /^data:image\/(?:jpeg|png|webp);base64,/.test(img));
+  if (!photos.length) throw new Error("Add at least one photo.");
 
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-    body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { temperature: 0, response_mime_type: "application/json" } }),
-  });
-  const data = (await res.json().catch(() => ({}))) as { candidates?: { content?: { parts?: { text?: string }[] } }[]; error?: { message?: string } };
-  if (!res.ok) throw new Error(`Couldn't read the form: ${data.error?.message ?? res.status}`);
-  const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      // A "preview" model at Groq: if they replace it, set GROQ_MODEL to the new one from console.groq.com/docs/vision
+      model: process.env.GROQ_MODEL || "qwen/qwen3.8-27b",
+      messages: [{ role: "user", content: [{ type: "text", text: PROMPT }, ...photos.map((url) => ({ type: "image_url", image_url: { url } }))] }],
+      temperature: 0,
+      reasoning_effort: "none",
+      max_completion_tokens: 1200,
+      response_format: { type: "json_object" },
+    }),
+    signal: AbortSignal.timeout(45_000),
+  }).catch(() => null);
+  if (!res) throw new Error("Couldn't reach Groq. Try again, or type the details from the photos.");
+  const data = (await res.json().catch(() => ({}))) as { choices?: { message?: { content?: string | null } }[]; error?: { message?: string; code?: string } };
+  if (res.status === 401) throw new Error("Groq did not accept the API key. Check GROQ_API_KEY.");
+  if (res.status === 429) throw new Error("The free limit is reached for now. Wait a minute and try again, or type the details.");
+  if (!res.ok && data.error?.code !== "json_validate_failed") throw new Error(`Couldn't read the form: ${data.error?.message ?? res.status}`);
+  const text = data.choices?.[0]?.message?.content ?? "";
   let raw: Record<string, unknown>;
   try {
     raw = JSON.parse(text.replace(/^```(?:json)?|```$/g, "").trim());
