@@ -111,7 +111,7 @@ export function Navbar() {
         aria-label="Main"
         className="container-x flex h-[4.25rem] items-center justify-between"
       >
-        <Link href="/" aria-label={`${gym.name}, home`} className="flex items-center gap-2.5" onClick={() => setOpen(false)}>
+        <Link href="/" aria-label={`${gym.name} Dindigul, home`} className="flex items-center gap-2.5" onClick={() => setOpen(false)}>
           <Image src={images.logo} alt="" width={40} height={40} className="rounded-full" />
           <span className="leading-tight">
             <span className="block font-display text-[0.95rem]">Strong Fitness Club</span>

@@ -174,3 +174,5 @@ Off-page:
 **Speed:** the hero and section fade-ins are now plain CSS instead of waiting for JavaScript, the cookie notice is part of the page HTML, and Tag Manager downloads after the page has loaded. Local scores on this computer read low on Best Practices because the Kaspersky browser add-in inserts its own script into `http://localhost` pages.
 
 When plan prices change, also replace the share card: ₹11,999 is written in the picture and in its alt text (`src/lib/seo.ts`).
+
+**Photos on the live site (fixed):** Vercel's free plan limits optimised images per month. The 1,700 exercise photos used it up and new requests returned HTTP 402. The site no longer uses that optimiser: exercise photos are sent as they are (about 20 KB each) and the gym's own photos have ready-made sizes in `public/images/r`. After adding or replacing a file in `public/images`, run `node scripts/make-images.mjs`.

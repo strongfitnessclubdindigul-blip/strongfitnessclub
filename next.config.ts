@@ -12,9 +12,11 @@ const nextConfig: NextConfig = {
     serverActions: { bodySizeLimit: "4mb" },
   },
   images: {
-    formats: ["image/avif", "image/webp"],
-    // Exercise and gym photos rarely change; let the optimiser cache them for 30 days.
-    minimumCacheTTL: 2592000,
+    // Ready-made files instead of Vercel's metered optimiser (see src/lib/image-loader.ts)
+    loader: "custom",
+    loaderFile: "./src/lib/image-loader.ts",
+    imageSizes: [96, 384],
+    deviceSizes: [640, 828, 1360],
   },
   async headers() {
     return [
@@ -28,7 +30,7 @@ const nextConfig: NextConfig = {
         ],
       },
       // Static photos only (never the /exercises/[slug] pages themselves)
-      ...["/images/:file", "/exercises/:slug/:file([01][.]webp)"].map((source) => ({
+      ...["/images/:file", "/images/r/:file", "/exercises/:slug/:file([01][.]webp)"].map((source) => ({
         source,
         headers: [{ key: "Cache-Control", value: "public, max-age=2592000, stale-while-revalidate=86400" }],
       })),

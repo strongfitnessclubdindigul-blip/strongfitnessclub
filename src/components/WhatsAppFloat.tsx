@@ -7,7 +7,7 @@ export function WhatsAppFloat() {
       href={whatsappLink("Hi Strong Fitness Club!")}
       target="_blank"
       rel="noopener noreferrer"
-      aria-label="Chat with us on WhatsApp"
+      aria-label="WhatsApp us"
       className="fixed right-4 bottom-4 z-40 flex items-center gap-2 rounded-full border border-white/15 bg-[#111] py-1.5 pr-1.5 pl-4 text-sm font-medium shadow-pop transition-colors hover:border-brand sm:right-6 sm:bottom-6"
     >
       <span className="hidden sm:inline">WhatsApp us</span>

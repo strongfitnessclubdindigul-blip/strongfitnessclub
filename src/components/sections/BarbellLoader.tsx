@@ -165,7 +165,7 @@ export function BarbellLoader() {
                   <li
                     key={p.title}
                     className={`pt-4 pr-4 transition-opacity duration-500 sm:pt-5 ${isActive ? "block" : "hidden sm:block"} ${
-                      on || isActive ? "opacity-100" : "opacity-35"
+                      on || isActive ? "opacity-100" : "opacity-70"
                     }`}
                   >
                     <p className="eyebrow">

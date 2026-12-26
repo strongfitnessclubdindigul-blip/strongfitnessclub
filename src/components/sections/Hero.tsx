@@ -34,9 +34,9 @@ export function Hero() {
           <div className="mt-8 grid gap-3 sm:grid-cols-2">
             <Link href="/#pricing" className="group rounded-2xl bg-brand p-5 text-ink transition hover:-translate-y-0.5">
               <p className="text-sm font-bold tracking-wide uppercase">Gym membership</p>
-              <p className="mt-1 font-display text-[2.6rem] leading-none sm:text-5xl">
+              <p className="mt-1 flex flex-wrap items-baseline gap-x-1.5 font-display text-[2.6rem] leading-none sm:text-5xl lg:text-4xl xl:text-5xl">
                 {formatINR(monthly.price)}
-                <span className="ml-1 font-sans text-lg font-bold whitespace-nowrap">/ month</span>
+                <span className="font-sans text-lg font-bold">/ month</span>
               </p>
               <p className="mt-2 text-sm font-semibold text-ink/80">Diet plan + weekly body check included</p>
             </Link>
@@ -48,8 +48,8 @@ export function Hero() {
             >
               <span className="absolute -top-3 right-4 rounded-full bg-[#e11d48] px-3 py-1 text-xs font-bold tracking-wide text-white uppercase">Offer</span>
               <p className="text-sm font-bold tracking-wide text-brand uppercase">Personal trainer</p>
-              <p className="mt-1 flex items-baseline gap-2">
-                <span className="font-display text-[2.6rem] leading-none sm:text-5xl">{formatINR(personalTraining.price)}</span>
+              <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
+                <span className="font-display text-[2.6rem] leading-none sm:text-5xl lg:text-4xl xl:text-5xl">{formatINR(personalTraining.price)}</span>
                 <span className="text-lg font-semibold text-subtle line-through">{formatINR(personalTraining.regularPrice)}</span>
               </p>
               <p className="mt-2 text-sm font-semibold text-muted">Per month · gym membership included</p>
